@@ -1,0 +1,24 @@
+{
+ "candidate": "K5d",
+ "model": "Qwen/Qwen3.8-27B",
+ "dev2": {
+  "auroc": 0.5853994706401333,
+  "veto": 0.637306218816821,
+  "bwins": 64.5
+ },
+ "base": {
+  "auroc": 0.5364572100774434,
+  "veto": 0.5741157341411262,
+  "bwins": 64.0
+ },
+ "screens_ok": true,
+ "eligible": false,
+ "reasons": [
+  "dev2 AUROC 0.5854 < 0.685",
+  "dev2 pair-veto 0.6373 < 0.6598"
+ ],
+ "stage1": "not eligible",
+ "winner": null,
+ "dev3_auroc": null,
+ "decision": "NO-GO"
+}

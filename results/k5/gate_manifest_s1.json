@@ -1,0 +1,14 @@
+{
+ "dev2_cases": "/home/pallav-pokhriyal/missions/k5_wt/results/vsp_dev2_cases.json",
+ "dev3_cases": "/home/pallav-pokhriyal/missions/k5_wt/results/vsp_dev3_cases.json",
+ "candidates": [
+  {"name": "K5d", "model": "Qwen/Qwen3.8-27B",
+   "dev2": {
+    "pilot": {"result": "/home/pallav-pokhriyal/missions/k5_wt/results/ci_ev_vsp_pilot_k5d_vspdev2.json",
+              "provenance": "/home/pallav-pokhriyal/missions/k5_wt/results/ci_ev_vsp_pilot_k5d_vspdev2.json.provenance.json",
+              "log": "/home/pallav-pokhriyal/missions/k5_wt/out/imp_vsp_pilot_k5d_imp_train_log.json",
+              "adapter": "vsp_pilot_k5d"},
+    "base": {"result": "/home/pallav-pokhriyal/missions/k5_wt/results/vsp_r2/ci_ev_qwen3.8-27b_vspdev2.json",
+             "provenance": "/home/pallav-pokhriyal/missions/k5_wt/results/vsp_r2/ci_ev_qwen3.8-27b_vspdev2.json.provenance.json"}}}
+ ]
+}
