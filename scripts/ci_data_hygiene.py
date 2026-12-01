@@ -79,6 +79,10 @@ SCOPED_POOLS["vspprobe"] += _k5d("pilot", "final")
 SCOPED_POOLS["vspdev3"] += _k5d("d3")
 EXTRA_POOLS["vspt"] += _k5d("d3")
 EXTRA_POOLS["m1"] = _k5d("pilot", "d3", "final")
+# round 6 (K6): the M1 dev / test split (scripts/imp_build_m1_split.py) drops every pair that matches an item of the three SFT
+# train files; those files and the K5d items are extra pools for both halves (untracked or absent files are skipped, as above)
+K6_TRAIN = ("results/vsp_sft_items.json", "results/vsp_sft_k2_items.json", "results/vsp_sft_k4b_items.json")
+EXTRA_POOLS["m1dev"] = EXTRA_POOLS["m1test"] = tuple(f for f in K6_TRAIN if os.path.exists(f)) + _k5d("pilot", "d3", "final")
 DESCRIPTIVE = {"j3m", "j3h", "j4m"}   # addendum 3i: known structural shortcut; reported, never a primary test
 FNDEF = re.compile(r"(?m)^(?:static\s+)?(?:unsigned\s+|signed\s+|const\s+)*[A-Za-z_][\w\s\*]*?\bfn_\d+\s*\([^;{)]*\)\s*\{")
 

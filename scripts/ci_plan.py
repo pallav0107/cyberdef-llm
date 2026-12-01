@@ -28,7 +28,7 @@ QUICK_BANK_AMENDMENT = "QUICK_BANK_AMENDMENT_2_2026-11-15"   # batch 2: quick + 
 SET_FILES = {
     "pv": "results/lenmatched_eval_cases.json", "pv300": "results/lenmatched_eval_cases_300.json",
     "vh": "results/vs_holdout_matched_cases.json", "vn": "results/vs_nolinux_matched_cases.json",
-    "castle": "results/xdata_castle_cases.json", "j3m": "results/j3_heldout_matched_cases.json", "qh": "results/q_heldout_cases.json", "j4m": "results/j4_heldout_matched_cases.json", "j3h": "results/j3_heldout_cases.json", "j3s": "results/j3s_heldout_matched_cases.json", "j4s": "results/j4s_heldout_matched_cases.json", "vspt": "results/vsp_t_cases.json", "m1": "results/m1_cases.json", "vspdev": "results/vsp_dev_cases.json", "vspdev2": "results/vsp_dev2_cases.json", "vspdev3": "results/vsp_dev3_cases.json", "vspprobe": "results/vsp_probe_cases.json", "loc": "results/imp_loc_cases.json", "pairs": "results/imp_vs_pairs_eval_cases.json",
+    "castle": "results/xdata_castle_cases.json", "j3m": "results/j3_heldout_matched_cases.json", "qh": "results/q_heldout_cases.json", "j4m": "results/j4_heldout_matched_cases.json", "j3h": "results/j3_heldout_cases.json", "j3s": "results/j3s_heldout_matched_cases.json", "j4s": "results/j4s_heldout_matched_cases.json", "vspt": "results/vsp_t_cases.json", "m1": "results/m1_cases.json", "m1dev": "results/m1_dev_cases.json", "m1test": "results/m1_test_cases.json", "vspdev": "results/vsp_dev_cases.json", "vspdev2": "results/vsp_dev2_cases.json", "vspdev3": "results/vsp_dev3_cases.json", "vspprobe": "results/vsp_probe_cases.json", "loc": "results/imp_loc_cases.json", "pairs": "results/imp_vs_pairs_eval_cases.json",
 }
 PREREG = "pre-registered sets (PrimeVul, VulSpot x2, CASTLE, J3 held-out matched + all; CoT arms add localisation)"
 VSP_DEV_SET = "VSP dev split (pilot only; never VSP-T)"
@@ -44,6 +44,14 @@ K5D_FINAL_DATA = "VSP-SFT K5d final: final items + PrimeVul external"
 K5D_D3_TAG = "vsp_pilot_k5d_d3"
 K5D_FINAL_TAG = "vsp_final_k5d"
 K5D_GATE_DECISION = "results/k5/gate_decision.json"   # written by scripts/imp_k5_gate.py; a K5d final needs decision GO
+# round 6 (K6): the M1 live benchmark is split in two (scripts/imp_build_m1_split.py); finals and the base model are scored on dev
+# (the 9 listed adapters), and only the gate's winner is scored once on test, after a committed dev GO (scripts/imp_k6_gate.py)
+M1_DEV_SET = "M1 dev R2026-01..08 (round 6; base + 9 listed finals)"
+M1_TEST_SET = "M1 test R2026-09..10 (round 6; only after the committed dev GO)"
+K6_GATE_DECISION = "results/k6/gate_decision.json"   # written by scripts/imp_k6_gate.py, committed; m1test needs decision GO, tracked and clean vs HEAD
+K6_ADAPTERS = ("vsp_sft_r1", "vsp_sft_r1_s1", "vsp_sft_r1_s2", "vsp_sft_r2", "vsp_sft_r2_s1", "vsp_sft_r2_s2",
+               "vsp_final_k4b", "vsp_final_k4b_s1", "vsp_final_k4b_s2_r2")
+K6_REFUSED_TAG = "vsp_final_k4b_s2"   # trained on the wrong split: refused on every M1 set
 D3_TAGS = (D3_TAG, K5D_D3_TAG)
 D3_DATAS = (VSP_D3_DATA, K5D_D3_DATA)
 VSP_PROBE_SET = "VSP linux held-out probe (base or pilot adapters only; descriptive)"
@@ -59,6 +67,8 @@ TEST_SETS = {   # choice -> set keys. PREREG is completed per arm in plan() (the
     "amendment 3i round sets (J4s, J3s, CASTLE, PrimeVul 300)": ["j4s", "j3s", "castle", "pv300"],   # addendum 3i: structure-matched primary tests (memory/integer/leak; format string)   # addendum 3a minimum for command injection, path traversal, format string adapters
     "format string round sets (J3s, CASTLE, PrimeVul 300)": ["j3s", "castle", "pv300"],   # FORMAT_R1B_PREREG note: the format-string bar is J3s (CASTLE, PrimeVul-300 secondary); not J4s
     "VSP-T real-world fix pairs (VSP-T, CASTLE, PrimeVul 300)": ["vspt", "castle", "pv300"],   # VSP_SFT_R1_PREREG: VSP-T primary; CASTLE, PV300 descriptive
+    M1_DEV_SET: ["m1dev"],   # round 6: base + the 9 listed adapters, test only
+    M1_TEST_SET: ["m1test"],   # round 6: base + the gate winner's adapters, test only, after the committed GO
     M1_SET: ["m1"],   # round 5: finals and the base model only; a vsp_pilot* tag or a pilot data choice is refused (plan())
     VSP_DEV_SET: ["vspdev"],
     VSP_DEV3_SET: ["vspdev3"],   # attempt-6 confirmation fold: only d3 pilots (tag prefix vsp_pilot_k4b_d3) and the base model
@@ -156,6 +166,33 @@ def plan(env) -> dict:
         raise SystemExit(f"plan: tag '{tag}' is a pilot adapter: it may be tested on the VSP dev split only, "
                          "never on VSP-T")
     keys_of_set = TEST_SETS.get(test_set, [])
+    k6dev, k6test = "m1dev" in keys_of_set, "m1test" in keys_of_set
+    if "m1" in keys_of_set:
+        raise SystemExit("plan: the full M1 set is refused in round 6 (use the M1 dev / M1 test sets)")
+    if (k6dev or k6test) and train:
+        raise SystemExit("plan: no training run may name m1dev / m1test (they are scored with 'test only')")
+    if (k6dev or k6test) and tag == K6_REFUSED_TAG:
+        raise SystemExit(f"plan: {K6_REFUSED_TAG} is refused on every M1 set")
+    if k6dev and tag and tag not in K6_ADAPTERS:
+        raise SystemExit(f"plan: tag '{tag}' is not one of the 9 listed adapters; only they and the base model may be scored on m1dev")
+    if k6test:
+        win = []
+        try:
+            dec = json.load(open(K6_GATE_DECISION))
+            gate_ok = dec.get("decision") == "GO"
+            win = dec.get("winner_adapters") or []
+        except (OSError, ValueError, AttributeError):
+            gate_ok = False
+        if gate_ok:
+            import subprocess
+            if subprocess.run(["git", "ls-files", "--error-unmatch", K6_GATE_DECISION], capture_output=True).returncode != 0:
+                gate_ok = False
+            elif subprocess.run(["git", "diff", "--quiet", "HEAD", "--", K6_GATE_DECISION], capture_output=True).returncode != 0:
+                gate_ok = False
+        if not gate_ok:
+            raise SystemExit(f"plan: m1test needs {K6_GATE_DECISION} with decision GO, tracked by git and unmodified vs HEAD")
+        if tag and tag not in win:
+            raise SystemExit(f"plan: tag '{tag}' is not one of the gate winner's adapters ({', '.join(map(str, win))})")
     if "m1" in keys_of_set and (tag.startswith("vsp_pilot") or data.startswith("VSP pilot")):
         raise SystemExit(f"plan: tag '{tag}' / '{data}' is a pilot: pilots are never tested on M1 (finals and the base model only)")
     if tag.startswith(K5D_FINAL_TAG) or data.startswith("VSP-SFT K5d"):

@@ -37,3 +37,8 @@ results/m1_cases.json
 results/vsp_pilot_k5d_items.json
 results/vsp_pilot_k5d_d3_items.json
 results/vsp_sft_k5d_items.json
+
+# round 6: untracked data files (sha256 pinned in acceptance/improve/k6_pins.json)
+results/vsp_sft_items.json
+results/m1_dev_cases.json
+results/m1_test_cases.json

@@ -41,6 +41,9 @@ CODE_FILES="scripts/ci_step.sh scripts/ci_plan.py scripts/ci_route.py scripts/ci
 k5_pin() {   # sha256 pinned for a round-5 file in acceptance/improve/k5_pins.json ("" when absent)
   python3 -c "import json, sys; print(json.load(open('acceptance/improve/k5_pins.json')).get(sys.argv[1], ''))" "$1" 2>/dev/null
 }
+k6_pin() {   # sha256 pinned for a round-6 file in acceptance/improve/k6_pins.json ("" when absent)
+  python3 -c "import json, sys; print(json.load(open('acceptance/improve/k6_pins.json')).get(sys.argv[1], ''))" "$1" 2>/dev/null
+}
 code_manifest() { { printf '%s\n' $CODE_FILES; ls src/cyberdef/*.py | grep -v -E '/(exec_harness|exec_oracle|feed)\.py$'; } \
                   | sort | while read -r f; do [ -f "$f" ] && sha256sum "$f" || echo "MISSING  $f"; done; }
 # Pre-registered CoT evaluation (as in the queue jobs P60/P61/P86): SC-CoT greedy generation with vLLM, 4096 tokens,
@@ -307,6 +310,10 @@ test)
       MW=$(k5_pin "$cases"); MH=$(sha256sum "$cases" | cut -c1-64)
       [ -n "$MW" ] && [ "$MH" = "$MW" ] || { echo "::error::$cases sha256 ${MH:0:16} does not match acceptance/improve/k5_pins.json (${MW:0:16})"; exit 1; }
     fi
+    case "$cases" in results/m1_dev_cases.json|results/m1_test_cases.json)   # round 6: untracked; sha256 pinned in acceptance/improve/k6_pins.json
+      MW=$(k6_pin "$cases"); MH=$(sha256sum "$cases" | cut -c1-64)
+      [ -n "$MW" ] && [ "$MH" = "$MW" ] || { echo "::error::$cases sha256 ${MH:0:16} does not match acceptance/improve/k6_pins.json (${MW:0:16})"; exit 1; } ;;
+    esac
     SFX=""   # an untrained base under the CoT scorer gets its own file name (17 Nov: the selective base overwrote it)
     if [ -z "$P_adapter_tag" ] && [ "$P_scorer" = cot ]; then SFX="-cot"; fi
     OUT="results/ci_ev_${P_adapter_tag:-$P_slug}${SFX}_${key}.json"
