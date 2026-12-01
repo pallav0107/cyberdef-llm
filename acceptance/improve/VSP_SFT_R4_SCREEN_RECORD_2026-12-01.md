@@ -37,3 +37,19 @@ Written 2026-12-01 15:20 AEDT, before any stage-1 dev2, dev3 or VSP-T score of a
 ## Next
 
 The gate (scripts/imp_a6_gate.py) runs on A1, A2, B1, B2 with the K4b-27B reference.
+
+## Stage-1 gate result (2026-12-01, added after the gate ran)
+
+`scripts/imp_a6_gate.py --manifest results/a6_screen/gate_manifest_s1.json` (selftest exit 0) -> exit 3, **NO-GO**,
+"no single and no ensemble eligible". Decision file: results/a6_screen/gate_s1_decision.json.
+
+| | dev2 AUROC (base) | pair-veto (base) | B wins (base) |
+|---|---|---|---|
+| A1 Qwen2.5-32B | 0.5552 (0.5267) | 0.6531 (0.6171) | 71 (71.5) |
+| A2 Qwen2.5-Coder-32B | 0.5718 (0.5287) | 0.6339 (0.6069) | 65 (72.5) |
+| B1 Qwen2.5-14B | 0.5586 (0.5044) | 0.5822 (0.5416) | 62 (66.5) |
+| B2 Qwen2.5-Coder-7B | 0.5577 (0.5019) | 0.6121 (0.5204) | 61 (60.5) |
+| Ensemble K4b-27B + A2 | 0.5959 | 0.6604 | 65 |
+
+Bars: single dev2 >= 0.685 and veto >= 0.6598; ensemble dev2 >= 0.690. No stage-2 (dev3) run, no final, no VSP-T
+read. Attempt 6 (the last VSP-T slot) is NOT consumed.

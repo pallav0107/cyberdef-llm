@@ -1,0 +1,81 @@
+{
+ "dev2_cases": "/home/pallav-pokhriyal/missions/a6_commit_wt/results/vsp_dev2_cases.json",
+ "dev3_cases": "/home/pallav-pokhriyal/missions/a6_commit_wt/results/vsp_dev3_cases.json",
+ "candidates": [
+  {
+   "name": "A1",
+   "model": "Qwen/Qwen2.5-32B-Instruct",
+   "dev2": {
+    "pilot": {
+     "result": "/home/pallav-pokhriyal/missions/a6_screen/32b/ci_ev_vsp_pilot_k4b_q25_32b_vspdev2.json",
+     "provenance": "/home/pallav-pokhriyal/missions/a6_screen/32b/ci_ev_vsp_pilot_k4b_q25_32b_vspdev2.json.provenance.json",
+     "log": "/home/pallav-pokhriyal/missions/a6_screen/32b/imp_vsp_pilot_k4b_q25_32b_imp_train_log.json",
+     "adapter": "vsp_pilot_k4b_q25_32b"
+    },
+    "base": {
+     "result": "/home/pallav-pokhriyal/missions/a6_screen/32b/ci_ev_qwen2.5-32b-instruct_vspdev2.json",
+     "provenance": "/home/pallav-pokhriyal/missions/a6_screen/32b/ci_ev_qwen2.5-32b-instruct_vspdev2.json.provenance.json"
+    }
+   }
+  },
+  {
+   "name": "A2",
+   "model": "Qwen/Qwen2.5-Coder-32B-Instruct",
+   "dev2": {
+    "pilot": {
+     "result": "/home/pallav-pokhriyal/missions/a6_screen/c32b/ci_ev_vsp_pilot_k4b_q25c_32b_vspdev2.json",
+     "provenance": "/home/pallav-pokhriyal/missions/a6_screen/c32b/ci_ev_vsp_pilot_k4b_q25c_32b_vspdev2.json.provenance.json",
+     "log": "/home/pallav-pokhriyal/missions/a6_screen/c32b/imp_vsp_pilot_k4b_q25c_32b_imp_train_log.json",
+     "adapter": "vsp_pilot_k4b_q25c_32b"
+    },
+    "base": {
+     "result": "/home/pallav-pokhriyal/missions/a6_screen/c32b/ci_ev_qwen2.5-coder-32b-instruct_vspdev2.json",
+     "provenance": "/home/pallav-pokhriyal/missions/a6_screen/c32b/ci_ev_qwen2.5-coder-32b-instruct_vspdev2.json.provenance.json"
+    }
+   }
+  },
+  {
+   "name": "B1",
+   "model": "Qwen/Qwen2.5-14B-Instruct",
+   "dev2": {
+    "pilot": {
+     "result": "/home/pallav-pokhriyal/missions/a6_screen/14b/ci_ev_vsp_pilot_k4b_q25_14b_vspdev2.json",
+     "provenance": "/home/pallav-pokhriyal/missions/a6_screen/14b/ci_ev_vsp_pilot_k4b_q25_14b_vspdev2.json.provenance.json",
+     "log": "/home/pallav-pokhriyal/missions/a6_screen/14b/imp_vsp_pilot_k4b_q25_14b_imp_train_log.json",
+     "adapter": "vsp_pilot_k4b_q25_14b"
+    },
+    "base": {
+     "result": "/home/pallav-pokhriyal/missions/a6_screen/14b/ci_ev_qwen2.5-14b-instruct_vspdev2.json",
+     "provenance": "/home/pallav-pokhriyal/missions/a6_screen/14b/ci_ev_qwen2.5-14b-instruct_vspdev2.json.provenance.json"
+    }
+   }
+  },
+  {
+   "name": "B2",
+   "model": "imp_models/Qwen2.5-Coder-7B-Instruct",
+   "dev2": {
+    "pilot": {
+     "result": "/home/pallav-pokhriyal/missions/a6_screen/c7b/ci_ev_vsp_pilot_k4b_q25c_7b_vspdev2.json",
+     "provenance": "/home/pallav-pokhriyal/missions/a6_screen/c7b/ci_ev_vsp_pilot_k4b_q25c_7b_vspdev2.json.provenance.json",
+     "log": "/home/pallav-pokhriyal/missions/a6_screen/c7b/imp_vsp_pilot_k4b_q25c_7b_imp_train_log.json",
+     "adapter": "vsp_pilot_k4b_q25c_7b"
+    },
+    "base": {
+     "result": "/home/pallav-pokhriyal/missions/a6_screen/c7b/ci_ev_qwen2.5-coder-7b-instruct_vspdev2.json",
+     "provenance": "/home/pallav-pokhriyal/missions/a6_screen/c7b/ci_ev_qwen2.5-coder-7b-instruct_vspdev2.json.provenance.json"
+    }
+   }
+  }
+ ],
+ "reference": {
+  "name": "K4b-27B",
+  "model": "Qwen/Qwen3.8-27B",
+  "dev2": {
+   "pilot": {
+    "result": "/home/pallav-pokhriyal/missions/a6_commit_wt/results/vsp_r2/ci_ev_vsp_pilot_k4b_vspdev2.json",
+    "provenance": "/home/pallav-pokhriyal/missions/a6_commit_wt/results/vsp_r2/ci_ev_vsp_pilot_k4b_vspdev2.json.provenance.json",
+    "adapter": "vsp_pilot_k4b"
+   }
+  }
+ }
+}

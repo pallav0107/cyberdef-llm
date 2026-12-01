@@ -1,0 +1,89 @@
+{
+ "candidates": {
+  "A1": {
+   "dev2": {
+    "auroc": 0.5551906675816096,
+    "veto": 0.6530759978617249,
+    "bwins": 71.0
+   },
+   "base": {
+    "auroc": 0.526687579649054,
+    "veto": 0.6170816999287242,
+    "bwins": 71.5
+   },
+   "eligible": false,
+   "reasons": [
+    "dev2 AUROC 0.5552 < 0.685",
+    "dev2 pair-veto 0.6531 < 0.6598"
+   ]
+  },
+  "A2": {
+   "dev2": {
+    "auroc": 0.5717596314086855,
+    "veto": 0.6339206165359943,
+    "bwins": 65.0
+   },
+   "base": {
+    "auroc": 0.5287265954318204,
+    "veto": 0.6069137562366358,
+    "bwins": 72.5
+   },
+   "eligible": false,
+   "reasons": [
+    "dev2 AUROC 0.5718 < 0.685",
+    "dev2 pair-veto 0.6339 < 0.6598",
+    "veto delta +0.0270 < 0.035",
+    "B wins 65 < base 72.5 - 2"
+   ]
+  },
+  "B1": {
+   "dev2": {
+    "auroc": 0.5586334673071267,
+    "veto": 0.5822233606557377,
+    "bwins": 62.0
+   },
+   "base": {
+    "auroc": 0.5044270169591216,
+    "veto": 0.5415627227369921,
+    "bwins": 66.5
+   },
+   "eligible": false,
+   "reasons": [
+    "dev2 AUROC 0.5586 < 0.685",
+    "dev2 pair-veto 0.5822 < 0.6598",
+    "B wins 62 < base 66.5 - 2"
+   ]
+  },
+  "B2": {
+   "dev2": {
+    "auroc": 0.5576806195471032,
+    "veto": 0.6120923913043479,
+    "bwins": 61.0
+   },
+   "base": {
+    "auroc": 0.5019115772963435,
+    "veto": 0.5203692979330007,
+    "bwins": 60.5
+   },
+   "eligible": false,
+   "reasons": [
+    "dev2 AUROC 0.5577 < 0.685",
+    "dev2 pair-veto 0.6121 < 0.6598"
+   ]
+  }
+ },
+ "ensemble": {
+  "members": [
+   "K4b-27B",
+   "A2"
+  ],
+  "dev2": {
+   "auroc": 0.5959415743554554,
+   "veto": 0.6604151817533856,
+   "bwins": 65.0
+  }
+ },
+ "decision": "NO-GO",
+ "winner": null,
+ "stage1": "no single and no ensemble eligible"
+}
