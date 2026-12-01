@@ -40,10 +40,13 @@ on:
           - "VSP pilot K4a: domain-crossed low-replay sampler (train minus dev2)"
           - "VSP pilot K4b: K4a + diff-site target (train minus dev2)"
           - "VSP pilot D3: final minus dev3 (attempt-6 confirmation, d3 pilots only)"
+          - "VSP pilot K5d: pilot items + PrimeVul external (train minus dev2)"
+          - "VSP pilot K5d D3: d3 items + PrimeVul external (train minus dev3)"
           - "VSP-SFT K1 final: pair-contrastive length-balanced"
           - "VSP-SFT K2 final: + linux V-longer pairs"
           - "VSP-SFT K4 final: domain-crossed low-replay sampler"
           - "VSP-SFT K4b final: K4 final + diff-site target"
+          - "VSP-SFT K5d final: final items + PrimeVul external"
         default: "answer-only, length-matched PrimeVul"
       train_flags:
         description: "Extra trainer flags, space-separated (e.g. --items-file results/x.json --epochs 3). Defaults: --n-per-class 1000 --epochs 2 --lr 1e-4 --seed 0"
@@ -67,6 +70,7 @@ on:
           - "VSP dev2 split (K4 pilots only; never VSP-T)"
           - "VSP dev3 split (attempt-6 confirmation; d3 pilots only)"
           - "VSP linux held-out probe (base or pilot adapters only; descriptive)"
+          - "M1 live benchmark R2026-01..10 (round 5; finals and base only)"
         default: "pre-registered sets (PrimeVul, VulSpot x2, CASTLE, J3 held-out matched + all; CoT arms add localisation)"
       scorer:
         description: "Selective = verdict probability for HF models and adapters (CoT arms switch to SC-CoT generation automatically)"

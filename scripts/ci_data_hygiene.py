@@ -63,6 +63,22 @@ SCOPED_POOLS = {"vspdev": ("results/vsp_pilot_k1_items.json", "results/vsp_pilot
                 "vspdev3": ("results/vsp_pilot_k4b_d3_items.json",)}
 # unscoped sets that must additionally share nothing with these item files (VSP-T vs the attempt-6 d3 pilot)
 EXTRA_POOLS = {"vspt": ("results/vsp_pilot_k4b_d3_items.json",)}
+# round 5 (K5d): the K4b items plus PrimeVul external pairs. Untracked, so a machine without them skips them (the files are
+# built together with results/m1_cases.json by scripts/imp_build_vsp_k5.py); where present, the dev folds, the probe, VSP-T and
+# the M1 live benchmark must share nothing with them.
+K5D_ITEMS = {"pilot": "results/vsp_pilot_k5d_items.json", "d3": "results/vsp_pilot_k5d_d3_items.json",
+             "final": "results/vsp_sft_k5d_items.json"}
+
+
+def _k5d(*kinds):
+    return tuple(K5D_ITEMS[k] for k in kinds if os.path.exists(K5D_ITEMS[k]))
+
+
+SCOPED_POOLS["vspdev2"] += _k5d("pilot")
+SCOPED_POOLS["vspprobe"] += _k5d("pilot", "final")
+SCOPED_POOLS["vspdev3"] += _k5d("d3")
+EXTRA_POOLS["vspt"] += _k5d("d3")
+EXTRA_POOLS["m1"] = _k5d("pilot", "d3", "final")
 DESCRIPTIVE = {"j3m", "j3h", "j4m"}   # addendum 3i: known structural shortcut; reported, never a primary test
 FNDEF = re.compile(r"(?m)^(?:static\s+)?(?:unsigned\s+|signed\s+|const\s+)*[A-Za-z_][\w\s\*]*?\bfn_\d+\s*\([^;{)]*\)\s*\{")
 

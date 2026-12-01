@@ -12,7 +12,7 @@ Adapter name: training writes out/imp_<TAG> (ci_step.sh refuses a TAG whose adap
 overwritten); "test only" reads out/imp_<TAG>, or the base model when TAG is blank.
 """
 from __future__ import annotations
-import os, re, sys
+import json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ci_route import decide  # noqa: E402
@@ -28,7 +28,7 @@ QUICK_BANK_AMENDMENT = "QUICK_BANK_AMENDMENT_2_2026-11-15"   # batch 2: quick + 
 SET_FILES = {
     "pv": "results/lenmatched_eval_cases.json", "pv300": "results/lenmatched_eval_cases_300.json",
     "vh": "results/vs_holdout_matched_cases.json", "vn": "results/vs_nolinux_matched_cases.json",
-    "castle": "results/xdata_castle_cases.json", "j3m": "results/j3_heldout_matched_cases.json", "qh": "results/q_heldout_cases.json", "j4m": "results/j4_heldout_matched_cases.json", "j3h": "results/j3_heldout_cases.json", "j3s": "results/j3s_heldout_matched_cases.json", "j4s": "results/j4s_heldout_matched_cases.json", "vspt": "results/vsp_t_cases.json", "vspdev": "results/vsp_dev_cases.json", "vspdev2": "results/vsp_dev2_cases.json", "vspdev3": "results/vsp_dev3_cases.json", "vspprobe": "results/vsp_probe_cases.json", "loc": "results/imp_loc_cases.json", "pairs": "results/imp_vs_pairs_eval_cases.json",
+    "castle": "results/xdata_castle_cases.json", "j3m": "results/j3_heldout_matched_cases.json", "qh": "results/q_heldout_cases.json", "j4m": "results/j4_heldout_matched_cases.json", "j3h": "results/j3_heldout_cases.json", "j3s": "results/j3s_heldout_matched_cases.json", "j4s": "results/j4s_heldout_matched_cases.json", "vspt": "results/vsp_t_cases.json", "m1": "results/m1_cases.json", "vspdev": "results/vsp_dev_cases.json", "vspdev2": "results/vsp_dev2_cases.json", "vspdev3": "results/vsp_dev3_cases.json", "vspprobe": "results/vsp_probe_cases.json", "loc": "results/imp_loc_cases.json", "pairs": "results/imp_vs_pairs_eval_cases.json",
 }
 PREREG = "pre-registered sets (PrimeVul, VulSpot x2, CASTLE, J3 held-out matched + all; CoT arms add localisation)"
 VSP_DEV_SET = "VSP dev split (pilot only; never VSP-T)"
@@ -36,6 +36,16 @@ VSP_DEV2_SET = "VSP dev2 split (K4 pilots only; never VSP-T)"
 VSP_DEV3_SET = "VSP dev3 split (attempt-6 confirmation; d3 pilots only)"
 VSP_D3_DATA = "VSP pilot D3: final minus dev3 (attempt-6 confirmation, d3 pilots only)"
 D3_TAG = "vsp_pilot_k4b_d3"   # attempt 6: the d3 pilot trains on dev2 projects and never on dev3 projects
+# round 5 (K5d): the K4b items plus PrimeVul external pairs (scripts/imp_build_vsp_k5.py); M1 is the live benchmark
+M1_SET = "M1 live benchmark R2026-01..10 (round 5; finals and base only)"
+K5D_PILOT_DATA = "VSP pilot K5d: pilot items + PrimeVul external (train minus dev2)"
+K5D_D3_DATA = "VSP pilot K5d D3: d3 items + PrimeVul external (train minus dev3)"
+K5D_FINAL_DATA = "VSP-SFT K5d final: final items + PrimeVul external"
+K5D_D3_TAG = "vsp_pilot_k5d_d3"
+K5D_FINAL_TAG = "vsp_final_k5d"
+K5D_GATE_DECISION = "results/k5/gate_decision.json"   # written by scripts/imp_k5_gate.py; a K5d final needs decision GO
+D3_TAGS = (D3_TAG, K5D_D3_TAG)
+D3_DATAS = (VSP_D3_DATA, K5D_D3_DATA)
 VSP_PROBE_SET = "VSP linux held-out probe (base or pilot adapters only; descriptive)"
 TEST_SETS = {   # choice -> set keys. PREREG is completed per arm in plan() (the queue jobs P60/P61/P86 evaluate exactly these)
     PREREG: ["pv", "vh", "vn", "castle", "j3m", "j3h"],   # j3m (2c, length-matched, primary) and j3h (2b): in-distribution per class
@@ -49,6 +59,7 @@ TEST_SETS = {   # choice -> set keys. PREREG is completed per arm in plan() (the
     "amendment 3i round sets (J4s, J3s, CASTLE, PrimeVul 300)": ["j4s", "j3s", "castle", "pv300"],   # addendum 3i: structure-matched primary tests (memory/integer/leak; format string)   # addendum 3a minimum for command injection, path traversal, format string adapters
     "format string round sets (J3s, CASTLE, PrimeVul 300)": ["j3s", "castle", "pv300"],   # FORMAT_R1B_PREREG note: the format-string bar is J3s (CASTLE, PrimeVul-300 secondary); not J4s
     "VSP-T real-world fix pairs (VSP-T, CASTLE, PrimeVul 300)": ["vspt", "castle", "pv300"],   # VSP_SFT_R1_PREREG: VSP-T primary; CASTLE, PV300 descriptive
+    M1_SET: ["m1"],   # round 5: finals and the base model only; a vsp_pilot* tag or a pilot data choice is refused (plan())
     VSP_DEV_SET: ["vspdev"],
     VSP_DEV3_SET: ["vspdev3"],   # attempt-6 confirmation fold: only d3 pilots (tag prefix vsp_pilot_k4b_d3) and the base model
     VSP_DEV2_SET: ["vspdev2"],   # cycle-2 dev (K4 pilots); finals fold dev2 back and are never scored on it
@@ -83,6 +94,9 @@ DATA = {
     "VSP pilot K4a: domain-crossed low-replay sampler (train minus dev2)": ("results/vsp_pilot_k4_items.json", PAIR_DOM),
     "VSP pilot K4b: K4a + diff-site target (train minus dev2)": ("results/vsp_pilot_k4b_items.json", PAIR_DOM),
     VSP_D3_DATA: ("results/vsp_pilot_k4b_d3_items.json", PAIR_DOM),   # attempt 6: K4b final minus dev3; name has no K4 on purpose (check_ci_k4 would treat it as a K4 pilot)
+    K5D_PILOT_DATA: ("results/vsp_pilot_k5d_items.json", PAIR_DOM),
+    K5D_D3_DATA: ("results/vsp_pilot_k5d_d3_items.json", PAIR_DOM),
+    K5D_FINAL_DATA: ("results/vsp_sft_k5d_items.json", PAIR_DOM),
     "VSP-SFT K1 final: pair-contrastive length-balanced": ("results/vsp_sft_items.json", PAIR_BAL),
     "VSP-SFT K2 final: + linux V-longer pairs": ("results/vsp_sft_k2_items.json", PAIR_BAL),
     "VSP-SFT K4 final: domain-crossed low-replay sampler": ("results/vsp_sft_k4_items.json", PAIR_DOM),
@@ -142,6 +156,17 @@ def plan(env) -> dict:
         raise SystemExit(f"plan: tag '{tag}' is a pilot adapter: it may be tested on the VSP dev split only, "
                          "never on VSP-T")
     keys_of_set = TEST_SETS.get(test_set, [])
+    if "m1" in keys_of_set and (tag.startswith("vsp_pilot") or data.startswith("VSP pilot")):
+        raise SystemExit(f"plan: tag '{tag}' / '{data}' is a pilot: pilots are never tested on M1 (finals and the base model only)")
+    if tag.startswith(K5D_FINAL_TAG) or data.startswith("VSP-SFT K5d"):
+        try:
+            gate_ok = json.load(open(K5D_GATE_DECISION)).get("decision") == "GO"
+        except (OSError, ValueError, AttributeError):
+            gate_ok = False
+        if not gate_ok:
+            raise SystemExit(f"plan: a K5d final needs {K5D_GATE_DECISION} with decision GO (the stage gate has not passed)")
+    if data.startswith("VSP-SFT K5d") and train and not tag.startswith("vsp_final"):
+        raise SystemExit(f"plan: '{data}' is a final: its tag must start with 'vsp_final'")
     if data.startswith("VSP-SFT K") and ("vspdev" in keys_of_set or "vspdev2" in keys_of_set):
         raise SystemExit(f"plan: '{data}' trains on the dev projects; it is never tested on the VSP dev split")
     # structural: only the base model (blank tag) and vsp_pilot adapters may be scored on any dev or probe set
@@ -152,16 +177,20 @@ def plan(env) -> dict:
         raise SystemExit(f"plan: tag '{tag}' is not a vsp_pilot adapter; only the base model and pilots may be scored on {what} (dev / probe sets)")
     # attempt 6 (dev3 confirmation fold): dev3 is scored only by d3 pilots (their training file drops every dev3 project)
     # and by the untrained base model; a d3 pilot (it trains on dev2 projects) is never scored on dev2 or on VSP-T
-    d3_run = data == VSP_D3_DATA or tag.startswith(D3_TAG)
+    d3_run = data in D3_DATAS or tag.startswith(D3_TAGS)
     if d3_run and "vspdev2" in keys_of_set:
         raise SystemExit(f"plan: the d3 pilot ('{data}' / tag '{tag}') trains on the VSP dev2 projects: never tested on dev2")
     if tag.startswith(D3_TAG) and train and data != VSP_D3_DATA:
         raise SystemExit(f"plan: tag '{tag}' is a d3 pilot tag: it may only train '{VSP_D3_DATA}', not '{data}' (dev3 guard)")
+    if tag.startswith(K5D_D3_TAG) and train and data != K5D_D3_DATA:
+        raise SystemExit(f"plan: tag '{tag}' is a K5d d3 pilot tag: it may only train '{K5D_D3_DATA}', not '{data}' (dev3 guard)")
+    if data == K5D_D3_DATA and not tag.startswith(K5D_D3_TAG):
+        raise SystemExit(f"plan: '{data}' needs a tag starting with {K5D_D3_TAG}, not '{tag}' (d3 pilot / dev3 guard)")
     if data == VSP_D3_DATA and not tag.startswith(D3_TAG):
         raise SystemExit(f"plan: '{data}' needs a tag starting with {D3_TAG}, not '{tag}' (d3 pilot / dev3 guard)")
-    if "vspdev3" in keys_of_set and test and tag and not tag.startswith(D3_TAG):
+    if "vspdev3" in keys_of_set and test and tag and not tag.startswith(D3_TAGS):
         raise SystemExit(f"plan: tag '{tag}' is not a d3 pilot (tag prefix {D3_TAG}); only d3 pilots and the base model may be scored on dev3")
-    if "vspdev3" in keys_of_set and train and data != VSP_D3_DATA:
+    if "vspdev3" in keys_of_set and train and data not in D3_DATAS:
         raise SystemExit(f"plan: '{data}' trains on the dev3 projects (or is not the d3 pilot): only '{VSP_D3_DATA}' may be tested on dev3")
     if data.startswith("VSP-SFT K4") and train and not tag.startswith("vsp_final"):
         raise SystemExit(f"plan: '{data}' is a final: its tag must start with 'vsp_final'")

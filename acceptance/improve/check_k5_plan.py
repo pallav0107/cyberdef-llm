@@ -152,8 +152,16 @@ PATCH_REFUSE = '''    if "m1" in keys_of_set and (tag.startswith("vsp_pilot") or
 '''
 
 
+BASE_REV = "7827fec"   # pre-K5d ci_plan.py: the selftest mutates THIS, never the live (possibly already built) file
+
+
+def base_plan_text():
+    return subprocess.run(["git", "-C", str(ROOT), "show", f"{BASE_REV}:scripts/ci_plan.py"],
+                          capture_output=True, text=True, check=True).stdout
+
+
 def patched_copy(dst, drop=()):
-    s = (ROOT / "scripts/ci_plan.py").read_text(encoding="utf-8")
+    s = base_plan_text()
     s = s.replace("import os, re, sys", "import json, os, re, sys")
     if "setfile" not in drop:
         s = s.replace('"vspt": "results/vsp_t_cases.json", ', '"vspt": "results/vsp_t_cases.json", "m1": "results/m1_cases.json", ', 1)
@@ -191,7 +199,7 @@ def selftest():
             d = tmp / f"c{len(bad)}{abs(hash(name)) % 1000}"
             if "unmodified" in drop:
                 d.mkdir(parents=True)
-                shutil.copy(ROOT / "scripts/ci_plan.py", d / "ci_plan.py")
+                (d / "ci_plan.py").write_text(base_plan_text(), encoding="utf-8")
                 shutil.copy(ROOT / "scripts/ci_route.py", d / "ci_route.py")
             else:
                 patched_copy(d, drop)

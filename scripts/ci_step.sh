@@ -38,6 +38,9 @@ need_gb() { python3 -c "import sys; p=float(sys.argv[2] or 32); print(max(40, in
 CODE_FILES="scripts/ci_step.sh scripts/ci_plan.py scripts/ci_route.py scripts/ci_checks.sh scripts/ci_gate.py scripts/ci_provenance.py
   scripts/ci_bank_funnel.py scripts/ci_schema_control.py scripts/ci_per_class.py scripts/ci_data_hygiene.py scripts/imp_train.py scripts/imp_selective.py scripts/imp_zs_probe.py
   scripts/imp_trace_bank.py scripts/imp_bank_merge.py scripts/imp_bank_strictx.py scripts/imp_build_cot_items.py scripts/reason_C_witness.py"
+k5_pin() {   # sha256 pinned for a round-5 file in acceptance/improve/k5_pins.json ("" when absent)
+  python3 -c "import json, sys; print(json.load(open('acceptance/improve/k5_pins.json')).get(sys.argv[1], ''))" "$1" 2>/dev/null
+}
 code_manifest() { { printf '%s\n' $CODE_FILES; ls src/cyberdef/*.py | grep -v -E '/(exec_harness|exec_oracle|feed)\.py$'; } \
                   | sort | while read -r f; do [ -f "$f" ] && sha256sum "$f" || echo "MISSING  $f"; done; }
 # Pre-registered CoT evaluation (as in the queue jobs P60/P61/P86): SC-CoT greedy generation with vLLM, 4096 tokens,
@@ -136,6 +139,10 @@ import json, sys; it = json.load(open(sys.argv[1]))['items']
 print(len(it), sum(i.get('label') == 'VULNERABLE' for i in it), sum(i.get('label') == 'SAFE' for i in it))" "$P_items_file")
     HAVE=$(sha256sum "$P_items_file" | cut -c1-64)
     WANT=$(python3 -c "import json, sys; print(json.load(open('data/DATA_MANIFEST.json'))['files'].get(sys.argv[1], {}).get('sha256', ''))" "$P_items_file")
+    case "$P_items_file" in results/vsp_pilot_k5d_items.json|results/vsp_pilot_k5d_d3_items.json|results/vsp_sft_k5d_items.json)
+      WANT=$(k5_pin "$P_items_file")   # round 5: untracked, pinned in acceptance/improve/k5_pins.json, not in DATA_MANIFEST.json
+      [ -n "$WANT" ] || { echo "::error::$P_items_file has no pin in acceptance/improve/k5_pins.json"; exit 1; } ;;
+    esac
     [ -n "$WANT" ] && [ "$HAVE" = "$WANT" ] || { echo "::error::$P_items_file sha256 ${HAVE:0:16} does not match the manifest (${WANT:0:16})"; exit 1; }
     printf 'BANK_BUILD=%q\n' "vsp_sft items=${HAVE:0:12}" >> "$PLAN"
     echo "Training data: $P_items_file  n=$N (VULNERABLE $NV, SAFE $NS)  sha256 ${HAVE:0:16} (manifest-pinned)"
@@ -296,6 +303,10 @@ test)
   for kv in $P_test_sets; do
     key=${kv%%=*}; cases=${kv#*=}
     test -s "$cases" || { echo "::error::test set $cases is missing on $MACHINE"; exit 1; }
+    if [ "$cases" = results/m1_cases.json ]; then   # round 5: M1 is untracked; its sha256 is pinned in acceptance/improve/k5_pins.json
+      MW=$(k5_pin "$cases"); MH=$(sha256sum "$cases" | cut -c1-64)
+      [ -n "$MW" ] && [ "$MH" = "$MW" ] || { echo "::error::$cases sha256 ${MH:0:16} does not match acceptance/improve/k5_pins.json (${MW:0:16})"; exit 1; }
+    fi
     SFX=""   # an untrained base under the CoT scorer gets its own file name (17 Nov: the selective base overwrote it)
     if [ -z "$P_adapter_tag" ] && [ "$P_scorer" = cot ]; then SFX="-cot"; fi
     OUT="results/ci_ev_${P_adapter_tag:-$P_slug}${SFX}_${key}.json"

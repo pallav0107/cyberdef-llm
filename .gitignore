@@ -31,3 +31,9 @@ data/castle/
 scripts/dl72b.py
 data/multilang/
 .ci_pending/
+
+# round 5 K5d: untracked data files (sha256 pinned in acceptance/improve/k5_pins.json)
+results/m1_cases.json
+results/vsp_pilot_k5d_items.json
+results/vsp_pilot_k5d_d3_items.json
+results/vsp_sft_k5d_items.json
