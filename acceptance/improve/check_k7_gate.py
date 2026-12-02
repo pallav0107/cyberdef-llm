@@ -35,6 +35,7 @@ REVIEW FIXES (round 7, 2026-12-03; fail-first, see MUTATION_PROOF.md):
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import re
@@ -52,6 +53,10 @@ import k7_common as C  # noqa: E402
 K = C.K6
 ROOT = C.ROOT
 TOL_PAIR, TOL_CLUSTER = 0.012, 0.02
+
+
+class Leak(C.FixtureError):
+    """a refusal case changed state shared with the other cases of its world (an entry dict or a round-6 / baseline file)."""
 
 
 # ------------------------------------------------------------------ static
@@ -161,6 +166,7 @@ class World:
         self.r6 = {}      # tag or "base" -> entry
         self.sha_by_prov = {}   # provenance path of a K7 entry -> the adapter sha256 stamped into it
         self.n = 0
+        self._snap = None
         self.tree = self.dir / "tree"
         self.dec6 = '{"decision": "GO", "winner": "F2"}\n'
         files = {"scripts/imp_k7_gate.py": lab.gate}
@@ -176,7 +182,14 @@ class World:
         self.e9_t = e9_t
         self.set_e9(e9_t)
 
+    def snapshot(self):
+        """everything a refusal case must leave alone: the shared base / INC / E9 / round-6 entry dicts and the bytes of the files they name."""
+        ents = [self.base, *self.inc, *self.e9, *self.r6.values()]
+        files = {p: C.sha256_file(p) for e in ents for p in (e["result"], e["provenance"]) if Path(p).is_file()}
+        return json.dumps([ents, files], sort_keys=True, default=str)
+
     def entry(self, tag, p, kind):
+        self._snap = None   # the world is being rebuilt on purpose: no leak check against an older state
         self.n += 1
         stem = f"{tag or 'base'}_{self.n}"
         e = K.write_entry(self.dir / "entries", stem, tag, p, self.cases, self.dev_sha, ref=C.REF_K6 if kind == "k6" else C.REF_K7,
@@ -233,6 +246,8 @@ class World:
             arms["T1"] = T1
         if T2 is not None:
             arms["T2"] = T2
+        arms = copy.deepcopy(arms)   # a private copy of every entry: a hook edits THIS manifest, never the dicts the world's other cases build theirs from
+        self._snap = self.snapshot()
         m = {"dev_cases": str(dev or self.dev_path), "pre_registration": str(prereg or self.tree / C.PREREG_REL), "arms": arms}
         if hook:
             hook(m)
@@ -249,6 +264,9 @@ class World:
         if precreate is not None:
             out.write_text(precreate, encoding="utf-8")
         rc, so, se = C.run_script(self.tree / "scripts/imp_k7_gate.py", (args or []) + ["--manifest", str(mp), "--out", str(out)], self.tree)
+        snap, self._snap = self._snap, None
+        if snap is not None and snap != self.snapshot():
+            raise Leak(f"world {self.name}: building or running a manifest changed state shared with the world's other cases (a base / INC / E9 / round-6 entry or file)")
         dec = None
         if out.is_file() and precreate is None:
             try:
@@ -423,6 +441,8 @@ def suite(gate, scripts, only=None):
             return
         try:
             fn()
+        except Leak as exc:
+            fail("LEAK", f"{code} {desc}: {exc}")
         except C.FixtureError as exc:
             fail("FIXTURE", f"{code} {desc}: {exc}")
         except Exception as exc:   # noqa: BLE001
@@ -448,7 +468,28 @@ def suite(gate, scripts, only=None):
                 fail(code, f"{desc}: {bad}")
         guard(code, desc, go)
 
-    def refuse_case(code, desc, w, hook=None, T1=None, T2=None, e9=True, precreate=None, args=None, pins_drop=None, dev=None, prereg=None, mutate_files=None):
+    def baseline(code, desc, w):
+        """an unedited manifest of the world still decides (exit 0, a decision equal to the checker's own reference): no refusal case left a trace in the world's arms or files."""
+        def go():
+            m = w.manifest()
+            cs = cands_of(w)
+            v, carrier, route, flags = expectations(w, cs)
+            rc, so, se, dec, out = w.run(m)
+            if rc != 0 or dec is None:
+                fail(code, f"{desc}: the baseline manifest is refused (exit {rc}): {se.strip()[-160:]!r}")
+                return
+            bad = dec_problem(dec, w, m, v, carrier, route, cs)
+            if bad:
+                fail(code, f"{desc}: the baseline decision is wrong: {bad}")
+        guard(code, desc, go)
+
+    def says_problem(se, says):
+        """None when every regex of `says` (lower-case; one string or a list) occurs in the lower-cased stderr, else what is missing: a refusal for ANOTHER reason is a failure."""
+        low = se.lower()
+        miss = [x for x in ([says] if isinstance(says, str) else says) if not re.search(x, low)]
+        return f"the refusal does not say {miss} (refused for another reason?)" if miss else None
+
+    def refuse_case(code, desc, w, hook=None, T1=None, T2=None, e9=True, precreate=None, args=None, pins_drop=None, dev=None, prereg=None, mutate_files=None, *, says):
         def go():
             m = w.manifest(T1=w.chal("T1", T1) if T1 is not None else None, T2=w.chal("T2", T2) if T2 is not None else None, e9=e9, hook=hook,
                            dev=dev, prereg=prereg)
@@ -459,6 +500,8 @@ def suite(gate, scripts, only=None):
             kept = (out.read_text(encoding="utf-8") == precreate) if precreate is not None else True
             if rc != 2 or wrote or not kept or "Traceback" in se or not se.strip():
                 fail(code, f"{desc}: exit {rc} (want 2), output written={wrote}, existing output kept={kept}, stderr={se.strip()[-120:]!r}")
+            elif says_problem(se, says):
+                fail(code, f"{desc}: {says_problem(se, says)} stderr={se.strip()[-160:]!r}")
         guard(code, desc, go)
 
     W = lab.world("std")
@@ -630,11 +673,15 @@ def suite(gate, scripts, only=None):
             if not ok:
                 fail("STAGE1", f"{T} seed 0 AUROC {tgt}: exit {rc} want {want_rc}, decision {dec!r} want {want_dec} ({se.strip()[-100:]})")
         p = K.model_scores(w.cases, 0.80, 7)
-        for lab_, T, hook, args in (("a tag outside T1 / T2", "T1", None, ["--stage1", "T3"]), ("INC as the stage-1 tag", "T1", None, ["--stage1", "INC"]),
-                                    ("no tag after --stage1", "T1", None, ["--stage1"]),
-                                    ("seed 0 of T2 offered for T1", "T2", None, ["--stage1", "T1"]),
-                                    ("a stage-2 adapter (_s1) offered as seed 0", None, lambda e: e.update(adapter="vsp_k7_t1_s1"), ["--stage1", "T1"]),
-                                    ("a round-6 adapter as seed 0", None, lambda e: e.update(adapter="vsp_sft_r2"), ["--stage1", "T1"])):
+        # (the gate names the bad tag only where it prints it: "--stage1 takes T1 or T2, not 'T3'"; "no tag" is argparse's own refusal)
+        for lab_, T, hook, args, says in (("a tag outside T1 / T2", "T1", None, ["--stage1", "T3"], r"--stage1 takes t1 or t2, not 't3'"),
+                                          ("INC as the stage-1 tag", "T1", None, ["--stage1", "INC"], r"--stage1 takes t1 or t2, not 'inc'"),
+                                          ("no tag after --stage1", "T1", None, ["--stage1"], r"--stage1.*expected one argument"),
+                                          ("seed 0 of T2 offered for T1", "T2", None, ["--stage1", "T1"], "adapter 'vsp_k7_t2' where 'vsp_k7_t1' is required"),
+                                          ("a stage-2 adapter (_s1) offered as seed 0", None, lambda e: e.update(adapter="vsp_k7_t1_s1"), ["--stage1", "T1"],
+                                           "adapter 'vsp_k7_t1_s1' where 'vsp_k7_t1' is required"),
+                                          ("a round-6 adapter as seed 0", None, lambda e: e.update(adapter="vsp_sft_r2"), ["--stage1", "T1"],
+                                           "adapter 'vsp_sft_r2' where 'vsp_k7_t1' is required")):
             e = w.chal(T or "T1", [p])[0]
             if hook:
                 hook(e)
@@ -642,68 +689,76 @@ def suite(gate, scripts, only=None):
             rc, so, se, dec, out = w.run(m, args=args)
             if rc != 2 or out.is_file() or "Traceback" in se:
                 fail("STAGE1_REFUSE", f"{lab_}: exit {rc} (want 2), output written={out.is_file()}, {se.strip()[-100:]}")
+            elif says_problem(se, says):
+                fail("STAGE1_REFUSE", f"{lab_}: {says_problem(se, says)} {se.strip()[-100:]}")
         e = w.chal("T1", [p], ref=C.REF_K6)[0]
         rc, so, se, dec, out = w.run({"dev_cases": str(w.dev_path), "pre_registration": str(w.tree / C.PREREG_REL), "seed0": e}, args=["--stage1", "T1"])
-        if rc != 2:
-            fail("STAGE1_REFUSE", f"a stage-1 file with git.ref refs/heads/k6: exit {rc} (want 2)")
+        if rc != 2 or says_problem(se, "git.ref is not refs/heads/k7"):
+            fail("STAGE1_REFUSE", f"a stage-1 file with git.ref refs/heads/k6: exit {rc} (want 2 saying git.ref), {se.strip()[-100:]}")
         e = w.chal("T1", [p])[0]
         rc, so, se, dec, out = w.run({"dev_cases": str(w.dev_path), "pre_registration": str(w.tree / C.PREREG_REL), "seed0": e}, args=["--stage1", "T1"],
                                      precreate="KEEP")
-        if rc != 2:
-            fail("STAGE1_REFUSE", f"an existing stage-1 --out: exit {rc} (want 2)")
+        if rc != 2 or says_problem(se, r"exists \(write-once\)"):
+            fail("STAGE1_REFUSE", f"an existing stage-1 --out: exit {rc} (want 2 saying write-once), {se.strip()[-100:]}")
         e = w.chal("T1", [p])[0]
         rc, so, se, dec, out = w.run({"dev_cases": str(w.dev_path), "pre_registration": str(w.tree / "missing.md"), "seed0": e}, args=["--stage1", "T1"])
-        if rc != 2:
-            fail("STAGE1_REFUSE", f"a stage-1 run without a pre-registration: exit {rc} (want 2)")
+        if rc != 2 or says_problem(se, ["pre-registration must be exactly", r"missing\.md"]):
+            fail("STAGE1_REFUSE", f"a stage-1 run without a pre-registration: exit {rc} (want 2 naming the pre-registration), {se.strip()[-100:]}")
         e = w.chal("T1", [p])[0]
         rc, so, se, dec, out = w.run({"dev_cases": str(w.dev_path), "pre_registration": str(w.tree / "scripts" / "imp_k7_gate.py"), "seed0": e}, args=["--stage1", "T1"])
-        if rc != 2 or out.is_file():
-            fail("STAGE1_REFUSE", f"a stage-1 run whose pre-registration is another tracked, unmodified file: exit {rc} (want 2)")
+        if rc != 2 or out.is_file() or says_problem(se, ["pre-registration must be exactly", r"scripts/imp_k7_gate\.py"]):
+            fail("STAGE1_REFUSE", f"a stage-1 run whose pre-registration is another tracked, unmodified file: exit {rc} (want 2 naming the pre-registration), {se.strip()[-100:]}")
     guard("STAGE1", "stage 1", stage1)
     # ---------------------------------------------------------- refusals
     T2ok = lo(W, 0.86)
-    refuse_case("REFUSE_ARM", "a fourth challenger T3", W, T2=T2ok, hook=lambda m: m["arms"].__setitem__("T3", W.chal("T2", T2ok)))
-    refuse_case("REFUSE_ARM", "an off-list arm E10", W, hook=lambda m: m["arms"].__setitem__("E10", list(W.e9)))
-    refuse_case("REFUSE_ARM", "an off-list arm F2", W, hook=lambda m: m["arms"].__setitem__("F2", list(W.inc)))
-    refuse_case("REFUSE_ARM", "an arm 'Base' (wrong case)", W, hook=lambda m: m["arms"].__setitem__("Base", W.base))
-    refuse_case("REFUSE_ARM", "INC missing", W, hook=lambda m: m["arms"].pop("INC"))
-    refuse_case("REFUSE_ARM", "base missing", W, hook=lambda m: m["arms"].pop("base"))
-    refuse_case("REFUSE_ARM", "E9 missing", W, e9=False)
-    refuse_case("REFUSE_ARM", "E9 with eight entries", W, hook=lambda m: m["arms"]["E9"].pop())
-    refuse_case("REFUSE_ARM", "E9 with the base as a tenth entry", W, hook=lambda m: m["arms"]["E9"].append(W.base))
-    refuse_case("REFUSE_ARM", "INC with two entries", W, hook=lambda m: m["arms"]["INC"].pop())
-    refuse_case("REFUSE_ARM", "T2 with two entries", W, T2=T2ok, hook=lambda m: m["arms"]["T2"].pop())
-    refuse_case("REFUSE_ARM", "T2 holding T1's adapters", W, T2=T2ok, hook=lambda m: m["arms"].__setitem__("T2", W.chal("T1", T2ok)))
-    refuse_case("REFUSE_ARM", "T1 with its adapters reordered", W, T1=T2ok, hook=lambda m: m["arms"]["T1"].reverse())
-    refuse_case("REFUSE_ARM", "a non-blank base adapter", W, hook=lambda m: m["arms"]["base"].update(adapter="vsp_sft_r2"))
+    refuse_case("REFUSE_ARM", "a fourth challenger T3", W, T2=T2ok, hook=lambda m: m["arms"].__setitem__("T3", W.chal("T2", T2ok)), says='arms must be a subset')
+    refuse_case("REFUSE_ARM", "an off-list arm E10", W, hook=lambda m: m["arms"].__setitem__("E10", list(W.e9)), says='arms must be a subset')
+    refuse_case("REFUSE_ARM", "an off-list arm F2", W, hook=lambda m: m["arms"].__setitem__("F2", list(W.inc)), says='arms must be a subset')
+    refuse_case("REFUSE_ARM", "an arm 'Base' (wrong case)", W, hook=lambda m: m["arms"].__setitem__("Base", W.base), says='arms must be a subset')
+    refuse_case("REFUSE_ARM", "INC missing", W, hook=lambda m: m["arms"].pop("INC"), says='arm inc missing')
+    refuse_case("REFUSE_ARM", "base missing", W, hook=lambda m: m["arms"].pop("base"), says='arm base missing')
+    refuse_case("REFUSE_ARM", "E9 missing", W, e9=False, says='arm e9 missing')
+    refuse_case("REFUSE_ARM", "E9 with eight entries", W, hook=lambda m: m["arms"]["E9"].pop(), says='exactly 9 entries')
+    refuse_case("REFUSE_ARM", "E9 with the base as a tenth entry", W, hook=lambda m: m["arms"]["E9"].append(W.base), says='exactly 9 entries')
+    refuse_case("REFUSE_ARM", "INC with two entries", W, hook=lambda m: m["arms"]["INC"].pop(), says='exactly 3 entries')
+    refuse_case("REFUSE_ARM", "T2 with two entries", W, T2=T2ok, hook=lambda m: m["arms"]["T2"].pop(), says='exactly 3 entries')
+    refuse_case("REFUSE_ARM", "T2 holding T1's adapters", W, T2=T2ok, hook=lambda m: m["arms"].__setitem__("T2", W.chal("T1", T2ok)), says="adapter 'vsp_k7_t1' where 'vsp_k7_t2' is required")
+    refuse_case("REFUSE_ARM", "T1 with its adapters reordered", W, T1=T2ok, hook=lambda m: m["arms"]["T1"].reverse(), says="adapter 'vsp_k7_t1_s2' where 'vsp_k7_t1' is required")
+    refuse_case("REFUSE_ARM", "a non-blank base adapter", W, hook=lambda m: m["arms"]["base"].update(adapter="vsp_sft_r2"), says="adapter 'vsp_sft_r2' where '' is required")
     refuse_case("REFUSE_ARM", "E9 listing vsp_final_k4b_s2 in place of vsp_final_k4b", W,
-                hook=lambda m: m["arms"]["E9"][6].update(adapter=C.REFUSED_ADAPTER))
-    refuse_case("REFUSE_ARM", "INC in the wrong order", W, hook=lambda m: m["arms"]["INC"].reverse())
+                hook=lambda m: m["arms"]["E9"][6].update(adapter=C.REFUSED_ADAPTER), says="adapter vsp_final_k4b_s2 is refused")
+    refuse_case("REFUSE_ARM", "INC in the wrong order", W, hook=lambda m: m["arms"]["INC"].reverse(), says="adapter 'vsp_sft_r2_s2' where 'vsp_sft_r2' is required")
     # forbidden inputs, by name and by sha
     d = W.dir / "named"
     d.mkdir(exist_ok=True)
     for nm, src in (("m1_test_cases.json", W.test_path), ("vsp_t_cases.json", W.test_path), ("m1_cases.json", W.full_path)):
         shutil.copy(src, d / nm)
-        refuse_case("REFUSE_FORBIDDEN_NAME", f"dev_cases = {nm}", W, dev=d / nm)
+        refuse_case("REFUSE_FORBIDDEN_NAME", f"dev_cases = {nm}", W, dev=d / nm, says=["names a forbidden set", re.escape(nm)])
     sub = d / "m1_test"
     sub.mkdir(exist_ok=True)
     shutil.copy(W.dev_path, sub / "dev_cases.json")
-    refuse_case("REFUSE_FORBIDDEN_NAME", "dev_cases inside a directory named m1_test", W, dev=sub / "dev_cases.json")
+    refuse_case("REFUSE_FORBIDDEN_NAME", "dev_cases inside a directory named m1_test", W, dev=sub / "dev_cases.json",
+                says=["names a forbidden set", r"m1_test/dev_cases\.json"])
     refuse_case("REFUSE_FORBIDDEN_NAME", "an entry result path that names m1_test", W,
-                hook=lambda m: m["arms"]["base"].update(result=str(shutil.copy(m["arms"]["base"]["result"], d / "m1_test_result.json"))))
+                hook=lambda m: m["arms"]["base"].update(result=str(shutil.copy(m["arms"]["base"]["result"], d / "m1_test_result.json"))),
+                says=["names a forbidden set", r"m1_test_result\.json"])
     refuse_case("REFUSE_FORBIDDEN_SHA", "dev_cases = the pinned TEST set under a neutral name (and the pin moved to it so only the content rule can refuse)", W,
-                dev=W.test_path, pins_drop=lambda p: p.__setitem__(C.DEV_KEY, W.test_sha))
+                dev=W.test_path, pins_drop=lambda p: p.__setitem__(C.DEV_KEY, W.test_sha), says=r"forbidden set \(by content\)")
     refuse_case("REFUSE_FORBIDDEN_SHA", "dev_cases = the pinned full-M1 set under a neutral name (pin moved)", W, dev=W.full_path,
-                pins_drop=lambda p: p.__setitem__(C.DEV_KEY, W.full_sha))
-    refuse_case("REFUSE_PIN", "dev_cases is another file than the pinned dev set", W, pins_drop=lambda p: p.__setitem__(C.DEV_KEY, "0" * 64))
-    refuse_case("REFUSE_PIN", "no dev pin at all", W, pins_drop=lambda p: p.pop(C.DEV_KEY))
+                pins_drop=lambda p: p.__setitem__(C.DEV_KEY, W.full_sha), says=r"forbidden set \(by content\)")
+    refuse_case("REFUSE_PIN", "dev_cases is another file than the pinned dev set", W, pins_drop=lambda p: p.__setitem__(C.DEV_KEY, "0" * 64),
+                says="not the pinned m1 dev file")
+    refuse_case("REFUSE_PIN", "no dev pin at all", W, pins_drop=lambda p: p.pop(C.DEV_KEY), says="not the pinned m1 dev file")
     # round-6 files accepted only by pinned sha
     for tag in ("base", C.INC[0], C.ALL9[0], C.ALL9[8]):
-        refuse_case("REFUSE_R6_RESULT_SHA", f"the pinned result sha of {tag} is another one", W, pins_drop=lambda p, tag=tag: p["round6_dev"][tag].update(result="0" * 64))
-        refuse_case("REFUSE_R6_PROV_SHA", f"the pinned provenance sha of {tag} is another one", W, pins_drop=lambda p, tag=tag: p["round6_dev"][tag].update(provenance="0" * 64))
-    refuse_case("REFUSE_R6_UNPINNED", "round6_dev has no entry for vsp_final_k4b_s1", W, pins_drop=lambda p: p["round6_dev"].pop("vsp_final_k4b_s1"))
-    refuse_case("REFUSE_R6_UNPINNED", "no round6_dev object", W, pins_drop=lambda p: p.pop("round6_dev"))
-    refuse_case("REFUSE_R6_UNPINNED", "an empty pins file", W, pins_drop=lambda p: p.clear())
+        # the gate words the result and the provenance refusal alike ("a round-6 file of <tag> is not the pinned one"): the message fixes the tag, not which of the two files
+        r6_says = f"round-6 file of {tag or 'base'} is not the pinned one"
+        refuse_case("REFUSE_R6_RESULT_SHA", f"the pinned result sha of {tag} is another one", W, pins_drop=lambda p, tag=tag: p["round6_dev"][tag].update(result="0" * 64), says=r6_says)
+        refuse_case("REFUSE_R6_PROV_SHA", f"the pinned provenance sha of {tag} is another one", W, pins_drop=lambda p, tag=tag: p["round6_dev"][tag].update(provenance="0" * 64), says=r6_says)
+    refuse_case("REFUSE_R6_UNPINNED", "round6_dev has no entry for vsp_final_k4b_s1", W, pins_drop=lambda p: p["round6_dev"].pop("vsp_final_k4b_s1"),
+                says="round6_dev has no entry for vsp_final_k4b_s1")
+    refuse_case("REFUSE_R6_UNPINNED", "no round6_dev object", W, pins_drop=lambda p: p.pop("round6_dev"), says="has no round6_dev object")
+    refuse_case("REFUSE_R6_UNPINNED", "an empty pins file", W, pins_drop=lambda p: p.clear(), says="has no round6_dev object")
 
     def dev_edited_in_place():
         """GAP (mutation test, 2026-12-03): the check "the dev cases file equals the pinned dev sha" survived. The provenance cases_file_sha256 of every entry is compared
@@ -719,6 +774,8 @@ def suite(gate, scripts, only=None):
             rc, so, se, dec, out = w.run(w.manifest())   # w.run rewrites the pins from the ORIGINAL dev sha, the entries' provenance carry it too: every pin intact
             if rc != 2 or out.is_file() or "Traceback" in se or not se.strip():
                 fail("REFUSE_DEV_EDITED", f"a dev_cases file edited in place with every pin intact: exit {rc} (want 2), output written={out.is_file()}, stderr {se.strip()[-100:]!r}")
+            elif says_problem(se, "not the pinned m1 dev file"):
+                fail("REFUSE_DEV_EDITED", f"a dev_cases file edited in place: {says_problem(se, 'not the pinned m1 dev file')} stderr {se.strip()[-100:]!r}")
         finally:
             w.dev_path.write_bytes(orig)
     guard("REFUSE_DEV_EDITED", "dev file edited in place", dev_edited_in_place)
@@ -726,53 +783,86 @@ def suite(gate, scripts, only=None):
     def edited_r6():
         w = lab.world("edit")
         orig = dict(w.pins()["round6_dev"]["vsp_final_k4b"])
-        edit_res(w.r6["vsp_final_k4b"], lambda r: r["per_case"][0].update(p_vuln=0.5))   # the provenance result_sha256 follows: only the pin can notice
-        rc, so, se, dec, out = w.run(w.manifest(), pins_drop=lambda p: p["round6_dev"].__setitem__("vsp_final_k4b", orig))
+        ent = w.r6["vsp_final_k4b"]
+        saved = {k: Path(ent[k]).read_bytes() for k in ("result", "provenance")}
+        try:
+            edit_res(ent, lambda r: r["per_case"][0].update(p_vuln=0.5))   # the provenance result_sha256 follows: only the pin can notice
+            w._snap = None   # the edit above is the tamper under test, not a leak
+            rc, so, se, dec, out = w.run(w.manifest(), pins_drop=lambda p: p["round6_dev"].__setitem__("vsp_final_k4b", orig))
+        finally:
+            for k, b in saved.items():   # restore both files
+                Path(ent[k]).write_bytes(b)
         if rc != 2 or out.is_file() or "Traceback" in se:
             fail("REFUSE_R6_EDITED", f"a round-6 result edited after it was pinned (provenance kept consistent): exit {rc} (want 2), stderr {se.strip()[-100:]!r}")
+        elif says_problem(se, "round-6 file of vsp_final_k4b is not the pinned one"):
+            fail("REFUSE_R6_EDITED", f"a round-6 result edited after it was pinned: {says_problem(se, 'round-6 file of vsp_final_k4b is not the pinned one')} stderr {se.strip()[-100:]!r}")
     guard("REFUSE_R6_EDITED", "edited round-6 file", edited_r6)
     # new files: ref, dirty, run id, model, scorer
 
     def new_file_refusals():
-        for code, desc, kw in (("REFUSE_NEW_REF", "a T2 file with git.ref refs/heads/k6", {"ref": C.REF_K6}),
-                               ("REFUSE_NEW_REF", "a T2 file with git.ref refs/heads/main", {"ref": "refs/heads/main"}),
-                               ("REFUSE_NEW_REF", "a T2 file with git.ref refs/heads/k7x", {"ref": "refs/heads/k7x"}),
-                               ("REFUSE_NEW_DIRTY", "a T2 file from a dirty tree", {"dirty": True}),
-                               ("REFUSE_NEW_MODEL", "a T2 file scored with another model", {"model": "Qwen/Qwen3.8-14B"}),
-                               ("REFUSE_NEW_SCORER", "a T2 file scored zero-shot", {"scorer": "zeroshot"})):
+        for code, desc, kw, says in (("REFUSE_NEW_REF", "a T2 file with git.ref refs/heads/k6", {"ref": C.REF_K6}, "git.ref is not refs/heads/k7"),
+                                     ("REFUSE_NEW_REF", "a T2 file with git.ref refs/heads/main", {"ref": "refs/heads/main"}, "git.ref is not refs/heads/k7"),
+                                     ("REFUSE_NEW_REF", "a T2 file with git.ref refs/heads/k7x", {"ref": "refs/heads/k7x"}, "git.ref is not refs/heads/k7"),
+                                     ("REFUSE_NEW_DIRTY", "a T2 file from a dirty tree", {"dirty": True}, "git.dirty is not false"),
+                                     ("REFUSE_NEW_MODEL", "a T2 file scored with another model", {"model": "Qwen/Qwen3.8-14B"}, "provenance model is not qwen/qwen3.8-27b"),
+                                     ("REFUSE_NEW_SCORER", "a T2 file scored zero-shot", {"scorer": "zeroshot"}, "inputs.scorer is not selective")):
             ents = W.chal("T2", T2ok, **kw)
             m = W.manifest(T2=ents)
             rc, so, se, dec, out = W.run(m)
             if rc != 2 or out.is_file() or "Traceback" in se or not se.strip():
                 fail(code, f"{desc}: exit {rc} (want 2), output written={out.is_file()}, stderr {se.strip()[-100:]!r}")
+            elif says_problem(se, says):
+                fail(code, f"{desc}: {says_problem(se, says)} stderr {se.strip()[-120:]!r}")
         ents = W.chal("T2", T2ok)
-        for code, desc, hook in (("REFUSE_NEW_RUNID", "the entry run_id differs from the provenance ci.run_id", lambda m: m["arms"]["T2"][1].update(run_id="1")),
+        for code, desc, hook, says in (("REFUSE_NEW_RUNID", "the entry run_id differs from the provenance ci.run_id", lambda m: m["arms"]["T2"][1].update(run_id="1"), "run_id differs from the provenance ci.run_id"),
                                  ("REFUSE_NEW_RUNID", "an int run_id in both the entry and the provenance (not a string)",
-                                  lambda m: (m["arms"]["T2"][0].update(run_id=300001), edit_prov(m["arms"]["T2"][0], lambda p: p["ci"].update(run_id=300001)))),
-                                 ("REFUSE_NEW_DIRTY", "git.dirty missing from the provenance", lambda m: edit_prov(m["arms"]["T2"][0], lambda p: p["git"].pop("dirty"))),
-                                 ("REFUSE_NEW_DIRTY", "git.dirty is 0 (falsy, but not False)", lambda m: edit_prov(m["arms"]["T2"][0], lambda p: p["git"].update(dirty=0))),
-                                 ("REFUSE_NEW_DIRTY", "git.dirty is null", lambda m: edit_prov(m["arms"]["T2"][0], lambda p: p["git"].update(dirty=None))),
+                                  lambda m: (m["arms"]["T2"][0].update(run_id=300001), edit_prov(m["arms"]["T2"][0], lambda p: p["ci"].update(run_id=300001))), "run_id differs from the provenance ci.run_id"),
+                                 ("REFUSE_NEW_DIRTY", "git.dirty missing from the provenance", lambda m: edit_prov(m["arms"]["T2"][0], lambda p: p["git"].pop("dirty")), "git.dirty is not false"),
+                                 ("REFUSE_NEW_DIRTY", "git.dirty is 0 (falsy, but not False)", lambda m: edit_prov(m["arms"]["T2"][0], lambda p: p["git"].update(dirty=0)), "git.dirty is not false"),
+                                 ("REFUSE_NEW_DIRTY", "git.dirty is null", lambda m: edit_prov(m["arms"]["T2"][0], lambda p: p["git"].update(dirty=None)), "git.dirty is not false"),
                                  ("REFUSE_NEW_ADAPTER", "the provenance adapter differs from the manifest adapter",
-                                  lambda m: edit_prov(m["arms"]["T2"][2], lambda p: p["inputs"].update(adapter="vsp_k7_t1_s2"))),
+                                  lambda m: edit_prov(m["arms"]["T2"][2], lambda p: p["inputs"].update(adapter="vsp_k7_t1_s2")), "provenance adapter differs from the manifest adapter"),
                                  ("REFUSE_NEW_SHA", "a T2 result edited after its provenance",
-                                  lambda m: Path(m["arms"]["T2"][0]["result"]).write_text(Path(m["arms"]["T2"][0]["result"]).read_text() + " ")),
+                                  lambda m: Path(m["arms"]["T2"][0]["result"]).write_text(Path(m["arms"]["T2"][0]["result"]).read_text() + " "), "result_sha256 does not match the result file"),
                                  ("REFUSE_NEW_CASES", "a T2 provenance with another cases_file_sha256",
-                                  lambda m: edit_prov(m["arms"]["T2"][0], lambda p: p.update(cases_file_sha256=W.test_sha))),
-                                 ("REFUSE_NEW_COVER", "a T2 result with a row missing", lambda m: edit_res(m["arms"]["T2"][0], lambda r: r["per_case"].pop())),
-                                 ("REFUSE_NEW_DUP", "a T2 result with a duplicated row", lambda m: edit_res(m["arms"]["T2"][0], lambda r: r["per_case"].append(dict(r["per_case"][0])))),
-                                 ("REFUSE_NEW_NAN", "a T2 result with a NaN p_vuln", lambda m: edit_res(m["arms"]["T2"][0], lambda r: r["per_case"][3].update(p_vuln=float("nan"))))):
+                                  lambda m: edit_prov(m["arms"]["T2"][0], lambda p: p.update(cases_file_sha256=W.test_sha)), "cases_file_sha256 is not the pinned m1 dev sha"),
+                                 ("REFUSE_NEW_COVER", "a T2 result with a row missing", lambda m: edit_res(m["arms"]["T2"][0], lambda r: r["per_case"].pop()), "per_case does not cover the dev rows exactly"),
+                                 ("REFUSE_NEW_DUP", "a T2 result with a duplicated row", lambda m: edit_res(m["arms"]["T2"][0], lambda r: r["per_case"].append(dict(r["per_case"][0]))), "appears twice"),
+                                 ("REFUSE_NEW_NAN", "a T2 result with a NaN p_vuln", lambda m: edit_res(m["arms"]["T2"][0], lambda r: r["per_case"][3].update(p_vuln=float("nan"))), "non-finite or non-numeric p_vuln")):
             ents = W.chal("T2", T2ok)
             m = W.manifest(T2=ents, hook=hook)
             rc, so, se, dec, out = W.run(m)
             if rc != 2 or out.is_file() or "Traceback" in se:
                 fail(code, f"{desc}: exit {rc} (want 2), output written={out.is_file()}, stderr {se.strip()[-100:]!r}")
+            elif says_problem(se, says):
+                fail(code, f"{desc}: {says_problem(se, says)} stderr {se.strip()[-120:]!r}")
     guard("REFUSE_NEW", "new-file refusals", new_file_refusals)
-    refuse_case("REFUSE_PREREG", "the pre-registration file does not exist", W, prereg=W.tree / "nope" / "PREREG.md")
+    # (a path other than the pinned one is refused for its path before existence is looked at, so this one says "must be exactly"; the deleted-file case below reaches "does not exist")
+    refuse_case("REFUSE_PREREG", "the pre-registration file does not exist", W, prereg=W.tree / "nope" / "PREREG.md", says=["pre-registration must be exactly", "nope"])
     # F2: exactly the pinned pre-registration path; another tracked, unmodified file is not a pre-registration.
     # Wf is a FRESH world: refuse hooks above edit the manifest's entry dicts in place, and those are shared with W's arms (a refusal there could come from a leaked edit).
     Wf = lab.world("k7fix")
-    refuse_case("REFUSE_PREREG_PATH", "a tracked, unmodified file that is not the R7 pre-registration (the gate script itself)", Wf, prereg=Wf.tree / "scripts" / "imp_k7_gate.py")
-    refuse_case("REFUSE_PREREG_PATH", "a tracked, unmodified file that is not the R7 pre-registration (the round-6 decision)", Wf, prereg=Wf.tree / "results" / "k6" / "gate_decision.json")
+    refuse_case("REFUSE_PREREG_PATH", "a tracked, unmodified file that is not the R7 pre-registration (the gate script itself)", Wf, prereg=Wf.tree / "scripts" / "imp_k7_gate.py",
+                says=["pre-registration must be exactly", r"scripts/imp_k7_gate\.py"])
+    refuse_case("REFUSE_PREREG_PATH", "a tracked, unmodified file that is not the R7 pre-registration (the round-6 decision)", Wf, prereg=Wf.tree / "results" / "k6" / "gate_decision.json",
+                says=["pre-registration must be exactly", r"results/k6/gate_decision\.json"])
+
+    def prereg_deleted():
+        """the pinned path itself, tracked in HEAD, deleted from the working tree: the one input that reaches the "does not exist" refusal."""
+        w = lab.world("prereg4")
+        f = w.tree / C.PREREG_REL
+        keep = f.read_bytes()
+        try:
+            f.unlink()
+            rc, so, se, dec, out = w.run(w.manifest())
+        finally:
+            f.write_bytes(keep)   # restore the tamper
+        if rc != 2 or out.is_file() or "Traceback" in se or says_problem(se, r"pre-registration .*does not exist"):
+            fail("REFUSE_PREREG", f"the pinned pre-registration deleted from the working tree: exit {rc} (want 2 saying it does not exist), output written={out.is_file()}, stderr {se.strip()[-120:]!r}")
+        rc, so, se, dec, out = w.run(w.manifest())
+        if rc != 0:
+            fail("REFUSE_PREREG", f"after restoring the pre-registration the same manifest is refused (exit {rc}): {se.strip()[-100:]!r}")
+    guard("REFUSE_PREREG", "pre-registration deleted", prereg_deleted)
 
     def prereg_spelled():
         w = lab.world("prereg3")
@@ -786,17 +876,27 @@ def suite(gate, scripts, only=None):
         t2 = lo(Wf, 0.86)
         for k in range(3):
             refuse_case("REFUSE_SHA", f"a T2 carrier whose seed-{k} provenance has no adapter_sha256", Wf, T2=t2,
-                        hook=lambda m, k=k: edit_prov(m["arms"]["T2"][k], lambda p: p["inputs"].pop("adapter_sha256")))
+                        hook=lambda m, k=k: edit_prov(m["arms"]["T2"][k], lambda p: p["inputs"].pop("adapter_sha256")),
+                        says=r"malformed for " + C.CHALLENGERS["T2"][k] + r" \(m1dev provenance")
         for desc, val in (("a short string", "abc123"), ("63 hex digits", "a" * 63), ("65 hex digits", "a" * 65), ("upper-case hex", "A" * 64), ("an integer", 123),
                           ("null", None), ("an empty string", ""), ("a list", ["a" * 64])):
             refuse_case("REFUSE_SHA", f"a T2 carrier whose seed-1 adapter_sha256 is {desc}", Wf, T2=t2,
-                        hook=lambda m, val=val: edit_prov(m["arms"]["T2"][1], lambda p: p["inputs"].update(adapter_sha256=val)))
-        refuse_case("REFUSE_SHA", "an INC carrier and k7_pins.json has no adapters object", Wf, pins_drop=lambda p: p.pop("adapters"))
-        refuse_case("REFUSE_SHA", "an INC carrier and k7_pins.json lacks vsp_sft_r2_s1", Wf, pins_drop=lambda p: p["adapters"].pop("vsp_sft_r2_s1"))
-        refuse_case("REFUSE_SHA", "an INC carrier and the pin of vsp_sft_r2 is not a sha256", Wf, pins_drop=lambda p: p["adapters"].update(vsp_sft_r2="xyz"))
+                        hook=lambda m, val=val: edit_prov(m["arms"]["T2"][1], lambda p: p["inputs"].update(adapter_sha256=val)),
+                        says=r"malformed for vsp_k7_t2_s1 \(m1dev provenance")
+        refuse_case("REFUSE_SHA", "an INC carrier and k7_pins.json has no adapters object", Wf, pins_drop=lambda p: p.pop("adapters"),
+                    says=r"malformed for vsp_sft_r2, vsp_sft_r2_s1, vsp_sft_r2_s2 \(k7_pins\.json adapters\)")
+        refuse_case("REFUSE_SHA", "an INC carrier and k7_pins.json lacks vsp_sft_r2_s1", Wf, pins_drop=lambda p: p["adapters"].pop("vsp_sft_r2_s1"),
+                    says=r"malformed for vsp_sft_r2_s1 \(k7_pins\.json adapters\)")
+        refuse_case("REFUSE_SHA", "an INC carrier and the pin of vsp_sft_r2 is not a sha256", Wf, pins_drop=lambda p: p["adapters"].update(vsp_sft_r2="xyz"),
+                    says=r"malformed for vsp_sft_r2 \(k7_pins\.json adapters\)")
         w9 = lab.world("e9sha", e9_t=0.88)
-        refuse_case("REFUSE_SHA", "an E9 carrier and k7_pins.json lacks vsp_final_k4b_s2_r2", w9, pins_drop=lambda p: p["adapters"].pop("vsp_final_k4b_s2_r2"))
-        refuse_case("REFUSE_SHA", "an E9 carrier and the pin of vsp_sft_r1 is null", w9, pins_drop=lambda p: p["adapters"].update(vsp_sft_r1=None))
+        refuse_case("REFUSE_SHA", "an E9 carrier and k7_pins.json lacks vsp_final_k4b_s2_r2", w9, pins_drop=lambda p: p["adapters"].pop("vsp_final_k4b_s2_r2"),
+                    says=r"malformed for vsp_final_k4b_s2_r2 \(k7_pins\.json adapters\)")
+        refuse_case("REFUSE_SHA", "an E9 carrier and the pin of vsp_sft_r1 is null", w9, pins_drop=lambda p: p["adapters"].update(vsp_sft_r1=None),
+                    says=r"malformed for vsp_sft_r1 \(k7_pins\.json adapters\)")
+        # no state leaked out of the refusals above: the unedited manifests of both worlds are still decided
+        baseline("BASELINE_SHA", "Wf after the REFUSE_SHA cases", Wf)
+        baseline("BASELINE_SHA", "w9 (E9 carrier) after the REFUSE_SHA cases", w9)
         # a challenger that is NOT the carrier needs no adapter sha256: the incumbent stays, and the decision still carries the three F2 pins
         decide_case("SHA_NONCARRIER", "a weak T2 without adapter_sha256 is not the carrier: the INC decision is written", Wf, T2=lo(Wf, 0.69), expect=("INC", "INCUMBENT"),
                     hook=lambda m: [edit_prov(e, lambda p: p["inputs"].pop("adapter_sha256")) for e in m["arms"]["T2"]])
@@ -808,15 +908,17 @@ def suite(gate, scripts, only=None):
         K.git(w.tree, "commit", "-q", "-m", "untrack the pre-registration")
         m = w.manifest()
         rc, so, se, dec, out = w.run(m)
-        if rc != 2 or out.is_file():
-            fail("REFUSE_PREREG", f"a pre-registration that exists but is not tracked by git: exit {rc} (want 2)")
+        if rc != 2 or out.is_file() or says_problem(se, "not tracked by git"):
+            fail("REFUSE_PREREG", f"a pre-registration that exists but is not tracked by git: exit {rc} (want 2 saying it is not tracked), stderr {se.strip()[-100:]!r}")
         K.git(w.tree, "add", C.PREREG_REL)
         K.git(w.tree, "commit", "-q", "-m", "track it again")
         rc, so, se, dec, out = w.run(w.manifest())
         if rc != 0:
             fail("REFUSE_PREREG", f"after tracking it again the same manifest is refused (exit {rc}): {se.strip()[-100:]}")
     guard("REFUSE_PREREG", "untracked pre-registration", untracked_prereg)
-    refuse_case("REFUSE_EXISTING_OUT", "an existing --out is refused and left untouched", W, precreate="KEEP")
+    refuse_case("REFUSE_EXISTING_OUT", "an existing --out is refused and left untouched", W, precreate="KEEP", says=r"exists \(write-once\)")
+    # the refusals above must have left W's arms exactly as built: the unedited W manifest is still decided, and equals the checker's own reference
+    baseline("BASELINE_W", "W after every refusal case", W)
     # ---------------------------------------------------------- T1 void (the pre-registered void rule, applied 2026-12-03)
     # CURRENT_PLAN.md: "If fewer than 300 pairs survive, T1 is void". With results/vsp_sft_k7t_void.json COMMITTED, no T1 arm and no T1 stage-1 file is accepted;
     # the evidence is read from HEAD, so deleting or editing the working copy changes nothing. T2 still works.
@@ -839,11 +941,15 @@ def suite(gate, scripts, only=None):
         if rc != 0 or not isinstance(dec, dict) or dec.get("decision") != "CONTINUE":
             fail("T1_VOID_T2_OK", f"--stage1 T2 with the void file committed: exit {rc}, decision {dec!r} ({se.strip()[-100:]})")
         vf = wv.tree / "results/vsp_sft_k7t_void.json"
-        vf.write_text(json.dumps({"void": False, "added_pairs": 400}), encoding="utf-8")   # edited in the working tree only: HEAD still says void
-        refused_void("a T1 arm after the working copy of the void file was edited to void:false", wv.manifest(T1=wv.chal("T1", fam_overall(wv, 0.86, seed0=11))))
-        vf.unlink()
-        refused_void("a T1 arm after the working copy of the void file was deleted", wv.manifest(T1=wv.chal("T1", fam_overall(wv, 0.86, seed0=11))))
-        refused_void("--stage1 T1 after the working copy was deleted", stage1_m("T1"), ["--stage1", "T1"])
+        keep = vf.read_bytes()
+        try:
+            vf.write_text(json.dumps({"void": False, "added_pairs": 400}), encoding="utf-8")   # edited in the working tree only: HEAD still says void
+            refused_void("a T1 arm after the working copy of the void file was edited to void:false", wv.manifest(T1=wv.chal("T1", fam_overall(wv, 0.86, seed0=11))))
+            vf.unlink()
+            refused_void("a T1 arm after the working copy of the void file was deleted", wv.manifest(T1=wv.chal("T1", fam_overall(wv, 0.86, seed0=11))))
+            refused_void("--stage1 T1 after the working copy was deleted", stage1_m("T1"), ["--stage1", "T1"])
+        finally:
+            vf.write_bytes(keep)   # restore the tamper
     guard("REFUSE_T1_VOID", "T1 void", t1_void)
     # ---------------------------------------------------------- the incumbent check
     guard("INCUMBENT_CHECK", "fixture incumbent check", lambda: incumbent_fixture(lab, fail))

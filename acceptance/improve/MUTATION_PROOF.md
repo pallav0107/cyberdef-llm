@@ -226,3 +226,24 @@ fixtures only gained the new fields (carrier_adapter_sha256 in decisions, inputs
   whose decision sha is "abc" / upper-case / 63 digits / empty while its test provenance repeats the same value. T4 and T5 then FAIL (1 and 4 failures); the real target passes.
 - EQUIVALENT / not covered: ci_step.sh does not require a decision sha for a vsp_k7_* tag (a pin-only tag passes); ci_plan refuses a decision without the full sha map before ci_step is reached, so the
   pin-only path serves round-6 adapters only. The gate requires carrier_adapter_sha256 only for the carrier arm; a non-carrier T2 without it is accepted (SHA_NONCARRIER).
+
+## check_k7_gate: refusal cases isolated (no shared-state leaks) (round 7, 2026-12-03)
+Defect: the refuse hooks edited the manifest entry dicts in place, and `World.manifest()` handed out the SAME dicts (base, and the elements of the INC / E9 lists) that every later case of the world W builds from.
+- Leak 1: "a non-blank base adapter" rewrote W.base["adapter"] for good. Leak 2: "E9 listing vsp_final_k4b_s2" rewrote W.e9[6]["adapter"] (shared with the round-6 entries). Leak 3: "an entry result path that names m1_test" repointed W.base["result"].
+- Measured, old checker, one run with the manifest arms deep-copied per case against one without (140 gate runs each, compared run by run): 28 of the 140 runs refuse for another reason in the shared run.
+  Every case from "INC in the wrong order" on (REFUSE_ARM 1, REFUSE_FORBIDDEN_NAME 1, REFUSE_R6_RESULT_SHA 4, REFUSE_R6_PROV_SHA 4, REFUSE_R6_UNPINNED 1, all 17 REFUSE_NEW_* cases) was refused with "adapter vsp_final_k4b_s2 is refused" (leak 2), not
+  for its own rule. Those cases still exit 2 in isolation (their inputs ARE refused), so no case fails alone; but the check of each rule was vacuous in a full run.
+- Proof it matters (mutants of the real gate, OLD checker, FULL run, no --only): round-6 result pin not compared (P4), git.dirty not checked (P9), run id not compared (P11), scorer not checked (P14), result_sha256 not compared (P16),
+  cases sha not compared (P17), per_case duplicates accepted (P18), per_case NaN accepted (P19) all SURVIVED (PASS, 0 failures); the same mutants were reported "caught" in this file only because they were run with `--only <code>`,
+  which skips the leaking cases. git.ref not checked (P7) was caught in the full run only by the one STAGE1_REFUSE case (a separate world), not by the 3 W cases written for it; adapters not compared (A3) by 2 REFUSE_ARM cases (those before the leak) and 1 STAGE1_REFUSE case.
+- Fix (checker only): `World.manifest()` deep-copies the arms; `World` snapshots its base / INC / E9 / round-6 entries and the sha256 of every file they name when a manifest is built and compares at the end of `run()` (a change is
+  a LEAK failure); `refuse_case(..., says=)` is required and the stderr of every refusal must contain the case's own message (a refusal for another reason fails); BASELINE_W / BASELINE_SHA re-run the unedited manifest of W, Wf and w9 after
+  their refusal blocks and require exit 0 and a decision equal to the checker's own reference; file tampers are restored (round-6 result and provenance in REFUSE_R6_EDITED, the void file in REFUSE_T1_VOID, the pre-registration in the new
+  REFUSE_PREREG "deleted" case, which is the only input that reaches the "does not exist" refusal: the old nonexistent-path case is refused for its path, "must be exactly").
+- Fail-first: the new checker with the deep copy switched off (sed on a copy) FAILED with 31 failures (LEAK 3, wrong-reason 27, BASELINE_W 1); with it, 0 failures.
+- Re-run of the gate mutation lists against the real scripts (temp copies, `--only <code prefix>` as before, STATIC on; harness /tmp/iso/k7mutgate.py, 87 mutants: 82 caught, 5 survivors): every mutant previously reported caught is still caught; the sets
+  below changed. Mutants that previously SURVIVED as EQUIVALENT and are now caught through the message check: forbidden sha by content removed (P2), per_case coverage unchecked (P20), pre-registration existence unchecked (P22),
+  vsp_final_k4b_s2 accepted anywhere (A4), stage-1 tag test removed (O5). Survivors unchanged and still EQUIVALENT / UNOBSERVABLE: S > S(INC) dropped (D7), S >= S(INC) + 0.05 (D8), `open(out, "x")` -> "w" with the pre-check kept (O1)
+  and the decision / stage-1 pre-check removed with open "x" kept (O2, O4: both refuse with the identical write-once message); with both removed the mutant is caught (O1b, O4b).
+- Messages that cannot name the case's subject: arms outside the five (T3, E10, F2, Base) print only the allowed set; arm sizes print only the count ("exactly 9 / 3 entries"); the REFUSE_NEW_* rules name the rule, not the arm or entry;
+  the round-6 result and provenance refusals share one message (tag only); the dev-pin cases share "not the pinned m1 dev file"; stage 1 "no tag" is argparse's own message.
