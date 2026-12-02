@@ -47,7 +47,7 @@ on:
           - "VSP-SFT K4 final: domain-crossed low-replay sampler"
           - "VSP-SFT K4b final: K4 final + diff-site target"
           - "VSP-SFT K5d final: final items + PrimeVul external"
-          - "VSP-SFT K7 T2: T1 items + pooled-rank loss"
+          - "VSP-SFT K7 T2: K2 items + pooled-rank loss"
         default: "answer-only, length-matched PrimeVul"
       train_flags:
         description: "Extra trainer flags, space-separated (e.g. --items-file results/x.json --epochs 3). Defaults: --n-per-class 1000 --epochs 2 --lr 1e-4 --seed 0"

@@ -15,7 +15,7 @@ refused with "plan: T1 is void (results/vsp_sft_k7t_void.json, 64 < 300 pairs)".
 THE PLAN CONTRACT (this checker is the spec; literals are the plan's section 5):
   sets      "M1 dev R2026-01..08 (round 7; listed K7 challengers, once each)" -> ["m1dev"];
             "M1 test R2026-09..10 (round 7; carrier of the committed K7 decision, read once)" -> ["m1test"]  (SET_FILES unchanged)
-  data      AMENDED 2026-12-03 (T1 void; see AMENDMENT below). "VSP-SFT K7 T2: T1 items + pooled-rank loss" -> (results/vsp_sft_k2_items.json,
+  data      AMENDED 2026-12-03 (T1 void; see AMENDMENT below). "VSP-SFT K7 T2: K2 items + pooled-rank loss" -> (results/vsp_sft_k2_items.json,
             PAIR_BAL + --pool-loss 1 --pool-bank 64). The T1 choice is no longer offered and a T1 tag or the T1 choice is refused on every set.
   closed    the round-6 M1 choices ("... (round 6; base + 9 listed finals)" and "... (round 6; only after the committed dev GO)") are refused with
             "plan: the round-6 M1 choices are closed in round 7" whatever the tag and whatever any decision file says; the full M1 set stays refused.
@@ -59,7 +59,7 @@ DEV6 = "M1 dev R2026-01..08 (round 6; base + 9 listed finals)"
 TEST6 = "M1 test R2026-09..10 (round 6; only after the committed dev GO)"
 M1_SET = "M1 live benchmark R2026-01..10 (round 5; finals and base only)"
 D_T1 = "VSP-SFT K7 T1: K2 final + pre-2026 CVE fix pairs"
-D_T2 = "VSP-SFT K7 T2: T1 items + pooled-rank loss"
+D_T2 = "VSP-SFT K7 T2: K2 items + pooled-rank loss"
 K2_FINAL = "VSP-SFT K2 final: + linux V-longer pairs"
 K1_FINAL = "VSP-SFT K1 final: pair-contrastive length-balanced"
 K4B_FINAL = "VSP-SFT K4b final: K4 final + diff-site target"
