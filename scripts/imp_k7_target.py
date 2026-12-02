@@ -11,7 +11,10 @@ Manifest: {"test_cases": path, "gate_decision": path, "base": E, "adapters": [E,
 the adapters are the decision's carrier_adapters in order (3, or 9 for an E9 carrier); the base adapter is "".
 Refused unless: the decision file IS <repo root of this script>/results/k7/gate_decision.json, is tracked by git and unmodified vs HEAD, is JSON
 with carrier in INC / E9 / T1 / T2 and carrier_adapters equal to that carrier's canonical list, dev_cases_sha256 = the pinned dev sha and
-round6_decision_sha256 = sha256(results/k6/gate_decision.json) = the pin; no results/**/ci_ev_<tag>_m1test*.json exists for a tag outside the
+round6_decision_sha256 = sha256(results/k6/gate_decision.json) = the pin; carrier_adapter_sha256 has exactly one sha256 per carrier adapter (a round-6 adapter's
+equals its k7_pins.json "adapters" pin); the pre-registration acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md and the attestation
+results/k7/test_unread_attestation.json are tracked by git and unmodified vs HEAD; every carrier adapter's test provenance has inputs.adapter_sha256 equal to
+the decision's (the adapter scored on test is the one bound at decision time); no results/**/ci_ev_<tag>_m1test*.json exists for a tag outside the
 carrier adapters and the base; the manifest adapters equal carrier_adapters in order (vsp_final_k4b_s2 nowhere); every provenance: cases_file_sha256
 = the pinned test sha (<script dir>/../acceptance/improve/k7_pins.json), inputs.model Qwen/Qwen3.8-27B, inputs.scorer "selective", git.dirty False,
 git.ref "refs/heads/k7", ci.run_id = the entry's run_id (a string), result_sha256, inputs.adapter = the entry's; the cases file IS the pinned
@@ -49,6 +52,9 @@ from imp_verdict import baseline_scores  # noqa: E402
 PINS_REL = ("acceptance", "improve", "k7_pins.json")
 DEV_KEY, TEST_KEY, DEC6_KEY = "results/m1_dev_cases.json", "results/m1_test_cases.json", "results/k6/gate_decision.json"
 DECISION_REL = ("results", "k7", "gate_decision.json")
+PREREG_REL = "acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md"
+ATTEST_REL = "results/k7/test_unread_attestation.json"
+HEX64 = re.compile(r"[0-9a-f]{64}")
 MODEL = "Qwen/Qwen3.8-27B"
 SCORER = "selective"
 REF = "refs/heads/k7"
@@ -92,6 +98,18 @@ def git_ok(dec_path):
         raise Refused("the gate decision file differs from HEAD")
 
 
+def check_order(root):
+    """F2: the pre-registration and the test-unread attestation were committed (tracked, unmodified vs HEAD) before this read."""
+    for rel in (PREREG_REL, ATTEST_REL):
+        p = Path(root) / rel
+        if not p.is_file():
+            raise Refused(f"{rel} does not exist: the pre-registration and the test-unread attestation come before the M1-test read")
+        if subprocess.run(["git", "-C", str(root), "ls-files", "--error-unmatch", "--", rel], capture_output=True).returncode != 0:
+            raise Refused(f"{rel} is not tracked by git")
+        if subprocess.run(["git", "-C", str(root), "diff", "--quiet", "HEAD", "--", rel], capture_output=True).returncode != 0:
+            raise Refused(f"{rel} differs from HEAD")
+
+
 def read_decision(path, pins, root):
     dec_path = Path(path)
     if not dec_path.is_file():
@@ -104,6 +122,12 @@ def read_decision(path, pins, root):
         raise Refused("the gate decision carrier is not one of INC / E9 / T1 / T2")
     if dec.get("carrier_adapters") != CANON[dec["carrier"]]:
         raise Refused("the gate decision carrier_adapters is not the canonical list of its carrier")
+    shas = dec.get("carrier_adapter_sha256")
+    if not (isinstance(shas, dict) and set(shas) == set(dec["carrier_adapters"]) and all(isinstance(v, str) and HEX64.fullmatch(v) for v in shas.values())):
+        raise Refused("the gate decision carrier_adapter_sha256 lacks one sha256 per carrier adapter")
+    pinned = pins.get("adapters") if isinstance(pins.get("adapters"), dict) else {}
+    if any(t in pinned and pinned[t] != v for t, v in shas.items()):
+        raise Refused("the gate decision carrier_adapter_sha256 differs from the k7_pins.json adapters pin of a round-6 adapter")
     if not pins.get(DEV_KEY) or dec.get("dev_cases_sha256") != pins[DEV_KEY]:
         raise Refused("the gate decision dev_cases_sha256 is not the pinned m1 dev sha")
     r6 = sha(Path(root).joinpath(*DEC6_KEY.split("/")))
@@ -156,7 +180,7 @@ def rows_of(result, cases):
     return got
 
 
-def scores(entry, cases, want_adapter, pin):
+def scores(entry, cases, want_adapter, pin, want_sha=None):
     if not isinstance(entry, dict) or any(k not in entry for k in ("result", "provenance", "adapter", "run_id")):
         raise Refused("an entry lacks result / provenance / adapter / run_id")
     if entry["adapter"] != want_adapter or entry["adapter"] == REFUSED_ADAPTER:
@@ -167,6 +191,9 @@ def scores(entry, cases, want_adapter, pin):
     bad = prov_problem(prov, entry, pin)
     if bad:
         raise Refused(bad)
+    inp = prov["inputs"]
+    if want_sha is not None and inp.get("adapter_sha256") != want_sha:
+        raise Refused(f"provenance inputs.adapter_sha256 of {want_adapter} is not the sha256 the gate decision bound to it")
     return rows_of(entry["result"], cases)
 
 
@@ -176,7 +203,7 @@ def score_vectors(m, dec, cases, pin):
     ents = m["adapters"]
     if not isinstance(ents, list) or [e.get("adapter") if isinstance(e, dict) else None for e in ents] != want:
         raise Refused("manifest adapters differ from the gate decision's carrier_adapters")
-    got = [scores(e, cases, t, pin) for e, t in zip(ents, want)]
+    got = [scores(e, cases, t, pin, dec["carrier_adapter_sha256"][t]) for e, t in zip(ents, want)]
     if dec["carrier"] == "E9":
         z = ensemble({t: [{"id": k, "p_vuln": p} for k, p in g.items()] for t, g in zip(want, got)})
         return [np.array([z[(c["id"], c["label"])] for c in cases], float)]
@@ -290,6 +317,7 @@ def decide(m, out, root=ROOT):
     pin = pins.get(TEST_KEY)
     if csha != pin:
         raise Refused("the cases file is not the pinned m1 test file")
+    check_order(root)
     dec = read_decision(m["gate_decision"], pins, root)
     check_strays(root, dec["carrier_adapters"])
     cases = load(m["test_cases"]).get("cases")
@@ -327,6 +355,10 @@ def _selftest_files(td, repo, rnd, cases):
     pf = repo.joinpath(*PINS_REL)
     pf.parent.mkdir(parents=True, exist_ok=True)
     pf.write_text(json.dumps(pins), encoding="utf-8")
+    for rel in (PREREG_REL, ATTEST_REL):
+        q = repo / rel
+        q.parent.mkdir(parents=True, exist_ok=True)
+        q.write_text("x\n", encoding="utf-8")
     return cf, dev_sha, sha(k6dec)
 
 
@@ -359,7 +391,7 @@ def _selftest():
             res.write_text(json.dumps({"per_case": rows}), encoding="utf-8")
             rid = str(500 + counter[0])
             prov.write_text(json.dumps({"result_sha256": sha(res), "cases_file_sha256": sha(cf), "ci": {"run_id": rid}, "git": {"dirty": False, "ref": REF},
-                                        "inputs": {"model": MODEL, "adapter": tag, "scorer": SCORER}}), encoding="utf-8")
+                                        "inputs": {"model": MODEL, "adapter": tag, "scorer": SCORER, "adapter_sha256": hashlib.sha256(tag.encode()).hexdigest()}}), encoding="utf-8")
             return {"result": str(res), "provenance": str(prov), "adapter": tag, "run_id": rid}
 
         def manifest(signal, ads=None):
@@ -370,7 +402,8 @@ def _selftest():
             p = repo.joinpath(*DECISION_REL)
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(json.dumps({"carrier": carrier, "route": "INCUMBENT", "carrier_adapters": CANON[carrier], "dev_cases_sha256": dev_sha,
-                                     "round6_decision_sha256": k6sha}), encoding="utf-8")
+                                     "round6_decision_sha256": k6sha,
+                                     "carrier_adapter_sha256": {t: hashlib.sha256(t.encode()).hexdigest() for t in CANON[carrier]}}), encoding="utf-8")
             _git(repo, "add", "-A")
             if not track:
                 _git(repo, "rm", "-q", "--cached", str(p.relative_to(repo)))

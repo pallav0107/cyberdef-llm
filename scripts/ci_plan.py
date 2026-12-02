@@ -70,6 +70,10 @@ K7_GATE_DECISION = "results/k7/gate_decision.json"
 K7_STAGE1 = "results/k7/stage1_%s.json"   # written by scripts/imp_k7_gate.py --stage1 T1|T2; seeds 1 and 2 need decision CONTINUE
 K7_FAMILY = {"vsp_k7_t2": ("T2", 0), "vsp_k7_t2_s1": ("T2", 1), "vsp_k7_t2_s2": ("T2", 2)}   # tag -> (challenger, --seed); T1 is void
 K7_DATA_OF = {"T2": K7_T2_DATA}
+# ordering, enforced in code: the pre-registration and the test-unread attestation are tracked and unmodified BEFORE any round-7 m1dev / m1test run
+K7_PREREG = "acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md"
+K7_ATTEST = "results/k7/test_unread_attestation.json"
+K7_CANON = {"INC": ("vsp_sft_r2", "vsp_sft_r2_s1", "vsp_sft_r2_s2"), "E9": K6_ADAPTERS, "T2": tuple(K7_FAMILY)}   # carrier -> its carrier_adapters (T1 is void)
 D3_DATAS = (VSP_D3_DATA, K5D_D3_DATA)
 VSP_PROBE_SET = "VSP linux held-out probe (base or pilot adapters only; descriptive)"
 TEST_SETS = {   # choice -> set keys. PREREG is completed per arm in plan() (the queue jobs P60/P61/P86 evaluate exactly these)
@@ -129,9 +133,8 @@ DATA = {
     "VSP-SFT K1 final: pair-contrastive length-balanced": ("results/vsp_sft_items.json", PAIR_BAL),
     "VSP-SFT K2 final: + linux V-longer pairs": ("results/vsp_sft_k2_items.json", PAIR_BAL),
     "VSP-SFT K4 final: domain-crossed low-replay sampler": ("results/vsp_sft_k4_items.json", PAIR_DOM),
-    "VSP-SFT K4b final: K4 final + diff-site target": ("results/vsp_sft_k4b_items.json", PAIR_DOM),
+    "VSP-SFT K4b final: K4 final + diff-site target": ("results/vsp_sft_k4b_items.json", PAIR_DOM),   # attempt 5 (dev2 gate winner K4b)
     K7_T2_DATA: (K7_ITEMS, PAIR_BAL + " --pool-loss 1 --pool-bank 64"),   # round 7: the F2 recipe on the K2 items plus the pooled-rank loss (one variable)
-   # attempt 5 (dev2 gate winner K4b)
 }
 ARM7_GATE_MIN = 200    # pre-registered: arm 7 needs >= 200 X_strict traces in the build it trains on
 MODEL_STEPS = {"train + test": (True, True), "train only": (True, False), "test only": (False, True)}
@@ -142,17 +145,22 @@ def slug(model: str) -> str:
     return re.sub(r"[^a-z0-9.]+", "-", model.split("/")[-1].lower()).strip("-")
 
 
+def tracked_clean(path):
+    """True when the file exists, is tracked by git and is unmodified vs HEAD (a staged-only or untracked file is not)."""
+    if not os.path.isfile(path):
+        return False
+    if subprocess.run(["git", "ls-files", "--error-unmatch", path], capture_output=True).returncode != 0:
+        return False
+    return subprocess.run(["git", "diff", "--quiet", "HEAD", "--", path], capture_output=True).returncode == 0
+
+
 def tracked_json(path):
     """the parsed JSON of a git-tracked file that is unmodified vs HEAD; None when missing, malformed, untracked or modified."""
     try:
         obj = json.load(open(path))
     except (OSError, ValueError):
         return None
-    if subprocess.run(["git", "ls-files", "--error-unmatch", path], capture_output=True).returncode != 0:
-        return None
-    if subprocess.run(["git", "diff", "--quiet", "HEAD", "--", path], capture_output=True).returncode != 0:
-        return None
-    return obj
+    return obj if tracked_clean(path) else None
 
 
 def check_k7_common(model, scorer, tag):
@@ -164,8 +172,15 @@ def check_k7_common(model, scorer, tag):
         raise SystemExit(f"plan: {K6_REFUSED_TAG} is refused on every M1 set")
 
 
+def check_k7_order():
+    """F2: the pre-registration and the test-unread attestation are committed first; no round-7 m1dev / m1test plan exists without both."""
+    for rel in (K7_PREREG, K7_ATTEST):
+        if not tracked_clean(rel):
+            raise SystemExit(f"plan: round-7 runs need {rel} tracked by git and unmodified vs HEAD (the pre-registration and the test-unread attestation come before any round-7 run)")
+
+
 def check_k7_test(steps, tag):
-    """round-7 m1test: test only, the base or a carrier adapter of the committed, unmodified K7 decision."""
+    """round-7 m1test: test only, the base or a carrier adapter of the committed, unmodified K7 decision (canonical carrier_adapters, one adapter sha256 each)."""
     if steps != "test only":
         raise SystemExit("plan: round-7 m1test is scored with steps 'test only' (no training run may name it)")
     dec = tracked_json(K7_GATE_DECISION)
@@ -174,8 +189,22 @@ def check_k7_test(steps, tag):
         raise SystemExit("plan: m1test needs results/k7/gate_decision.json (valid JSON with carrier_adapters, tracked by git and unmodified vs HEAD)")
     if K6_REFUSED_TAG in ads:
         raise SystemExit(f"plan: {K6_REFUSED_TAG} is refused on every M1 set")
+    carrier = dec.get("carrier")
+    if carrier not in K7_CANON:
+        raise SystemExit(f"plan: the K7 decision carrier {carrier!r} is not one of {', '.join(K7_CANON)}")
+    if ads != list(K7_CANON[carrier]):
+        raise SystemExit(f"plan: the K7 decision's carrier_adapters is not the canonical list of carrier {carrier} ({', '.join(K7_CANON[carrier])})")
+    shas = dec.get("carrier_adapter_sha256")
+    if not (isinstance(shas, dict) and set(shas) == set(ads) and all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) for v in shas.values())):
+        raise SystemExit("plan: the K7 decision needs carrier_adapter_sha256 with one sha256 for each carrier adapter (and no other key)")
     if tag and tag not in ads:
         raise SystemExit(f"plan: tag '{tag}' is not a carrier adapter of the K7 decision ({', '.join(map(str, ads))})")
+
+
+def seed_flags_only(train_flags):
+    """F3: nothing but one '--seed N' (or '--seed=N'), or nothing at all."""
+    t = train_flags.split()
+    return t == [] or (len(t) == 2 and t[0] == "--seed" and re.fullmatch(r"[0-9]+", t[1]) is not None) or (len(t) == 1 and re.fullmatch(r"--seed=[0-9]+", t[0]) is not None)
 
 
 def check_k7_dev(steps, tag, data, train_flags):
@@ -187,6 +216,8 @@ def check_k7_dev(steps, tag, data, train_flags):
     chal, seed = K7_FAMILY[tag]
     if data != K7_DATA_OF[chal]:
         raise SystemExit(f"plan: tag '{tag}' trains '{K7_DATA_OF[chal]}', not '{data}'")
+    if not seed_flags_only(train_flags):
+        raise SystemExit(f"plan: round-7 m1dev TRAIN_FLAGS may contain only '--seed N' (got '{train_flags.strip()}'): the T2 recipe is fixed by its DATA choice")
     seeds = {int(x) for x in re.findall(r"--seed(?:\s+|=)(\d+)", train_flags)} or {0}
     if seeds != {seed}:
         raise SystemExit(f"plan: tag '{tag}' needs --seed {seed} in TRAIN_FLAGS (got {sorted(seeds)})")
@@ -203,6 +234,7 @@ def check_k7(test_set, steps, tag, data, train, model, scorer, train_flags):
         raise SystemExit("plan: vsp_k7_* tags and the K7 data exist only on the round-7 M1 dev / test choices")
     if on_dev or on_test:
         check_k7_common(model, scorer, tag)
+        check_k7_order()
         check_k7_test(steps, tag) if on_test else check_k7_dev(steps, tag, data, train_flags)
 
 

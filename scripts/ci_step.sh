@@ -53,6 +53,12 @@ k7_pin() {   # sha256 pinned for a round-7 file in acceptance/improve/k7_pins.js
 k7_adapter_pin() {   # sha256 pinned for an adapter's adapter_model.safetensors in acceptance/improve/k7_pins.json ("" when absent)
   python3 -c "import json, sys; print((json.load(open('acceptance/improve/k7_pins.json')).get('adapters') or {}).get(sys.argv[1], ''))" "$1" 2>/dev/null
 }
+k7_decision_sha() {   # sha256 the TRACKED, unmodified K7 gate decision records for a carrier adapter ("" when there is no decision or it lists none); returns 3 when the decision file exists but is untracked, modified or unreadable
+  local f=results/k7/gate_decision.json
+  [ -e "$f" ] || return 0
+  { git ls-files --error-unmatch "$f" >/dev/null 2>&1 && git diff --quiet HEAD -- "$f" 2>/dev/null; } || return 3
+  python3 -c "import json, sys; print((json.load(open(sys.argv[1])).get('carrier_adapter_sha256') or {}).get(sys.argv[2], ''))" "$f" "$1" 2>/dev/null || return 3
+}
 code_manifest() { { printf '%s\n' $CODE_FILES; ls src/cyberdef/*.py | grep -v -E '/(exec_harness|exec_oracle|feed)\.py$'; } \
                   | sort | while read -r f; do [ -f "$f" ] && sha256sum "$f" || echo "MISSING  $f"; done; }
 # Pre-registered CoT evaluation (as in the queue jobs P60/P61/P86): SC-CoT greedy generation with vLLM, 4096 tokens,
@@ -329,7 +335,9 @@ test)
     case "$key" in m1test)   # round 7: the adapter read here is the pinned one (a blank tag is the base model: nothing to pin; m1dev trains it in this run)
       if [ -n "$P_adapter_tag" ]; then
         AH=$(sha256sum "out/imp_$P_adapter_tag/adapter_model.safetensors" 2>/dev/null | cut -c1-64 || true); AW=$(k7_adapter_pin "$P_adapter_tag" || true)
-        [ -n "$AW" ] && [ "$AH" = "$AW" ] || { echo "::error::adapter out/imp_$P_adapter_tag sha256 ${AH:0:16} does not match acceptance/improve/k7_pins.json adapters (${AW:0:16})"; exit 1; }
+        DW=$(k7_decision_sha "$P_adapter_tag") || { echo "::error::results/k7/gate_decision.json exists but is not tracked by git and unmodified vs HEAD: the adapter sha256 cannot be read from it"; exit 1; }
+        # F1: the expected sha256 is the one the TRACKED K7 decision bound at decision time (carrier_adapter_sha256); the k7 pins (round-6 adapters only) are the fallback, and when both exist they must agree
+        { [ -n "$AH" ] && { [ -n "$AW" ] || [ -n "$DW" ]; } && { [ -z "$AW" ] || [ "$AH" = "$AW" ]; } && { [ -z "$DW" ] || [ "$AH" = "$DW" ]; }; }           || { echo "::error::adapter out/imp_$P_adapter_tag sha256 ${AH:0:16} does not match the tracked K7 decision carrier_adapter_sha256 (${DW:0:16}) and acceptance/improve/k7_pins.json adapters (${AW:0:16}); both must agree where both exist"; exit 1; }
       fi ;;
     esac
     case "$key" in m1dev|m1test)   # one result per tag on M1 dev and test: a defect re-run needs the file moved aside by hand
@@ -397,6 +405,10 @@ PY
 provenance)
   mkdir -p "$GITHUB_WORKSPACE/artifacts"
   IN="model=$P_model;machine=$MACHINE;adapter=$P_adapter_tag;data=${DATA:-answer-only};items=$P_items_file;flags=${TRAIN_FLAGS:-};sets=$P_test_sets;scorer=$P_scorer;build=${BANK_BUILD:-none}"
+  # K7 (F1): the sha256 of the adapter this run trained or scored, recorded as inputs.adapter_sha256 (a full-file hash; ci_provenance.py's own hash is capped)
+  if [ -n "$P_adapter_tag" ] && [ -f "out/imp_$P_adapter_tag/adapter_model.safetensors" ]; then
+    IN="$IN;adapter_sha256=$(sha256sum "out/imp_$P_adapter_tag/adapter_model.safetensors" | cut -c1-64)"
+  fi
   if [ "$P_train" = true ]; then
     "$PY" scripts/ci_provenance.py --kind train --out-tag "$P_adapter_tag" --lane "$MACHINE" --inputs "$IN" \
       --out "out/imp_${P_adapter_tag}_provenance.json" || echo "::warning::train provenance failed"

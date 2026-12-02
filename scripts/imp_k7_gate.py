@@ -9,7 +9,7 @@
 Exit 0 = a decision was written (stage 1: CONTINUE), 3 = stage 1 STOP, 2 = refusal (message on stderr, never a traceback, no output file).
 --out is write-once. Acceptance: acceptance/improve/check_k7_gate.py; design: CURRENT_PLAN.md sections 1 and 2.
 
-Manifest: {"dev_cases", "pre_registration" (tracked by git in this repo), "arms": {"base": E, "INC": [E x3], "E9": [E x9], "T1": [E x3]?,
+Manifest: {"dev_cases", "pre_registration" (EXACTLY <repo>/acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md, tracked by git and unmodified vs HEAD), "arms": {"base": E, "INC": [E x3], "E9": [E x9], "T1": [E x3]?,
 "T2": [E x3]?}}, E = {"result", "provenance", "adapter", "run_id"}. Stage 1: {"dev_cases", "pre_registration", "seed0": E}.
 Arms: base "" | INC = vsp_sft_r2, _s1, _s2 | E9 = the nine round-6 adapters (imp_k7_ensemble) | T1 = vsp_k7_t1[_s1|_s2] | T2 = vsp_k7_t2[...].
 Round-6 files (base, INC, E9) are accepted ONLY when the sha256 of the result and of the provenance equal the pins in
@@ -22,6 +22,9 @@ per_case (positive = VULNERABLE, ties 0.5). Halves: clusters (project lowercased
 SCREEN-80: S >= 0.830, S(H0) >= 0.780, S(H1) >= 0.780, every seed >= 0.800 (families), and the guards.
 DISPLACE-70: S > S(INC) and the one-sided 1.667th-percentile lower bound of S(c) - S(INC) > 0 under the pair bootstrap (default_rng(7)) and the
 repository-cluster bootstrap (default_rng(8)), 10,000 resamples each, and the guards.
+Decision field carrier_adapter_sha256 {tag: sha256 of out/imp_<tag>/adapter_model.safetensors} for EVERY carrier adapter: a round-6 adapter (INC, E9) takes
+its sha from k7_pins.json "adapters"; a K7 adapter (T1, T2) from inputs.adapter_sha256 of its m1dev provenance (ci_step.sh provenance records it). A sha that is
+missing or not 64 hex digits is a refusal. scripts/ci_step.sh (m1test) and scripts/imp_k7_target.py then require the adapter scored on test to carry it.
 Guards: every seed (E9: the score) above the base AUROC; S above the best-direction length AUROC; stratum-B within-pair wins (pairs where the
 VULNERABLE code is longer; seed mean) >= the base's - 2.
 Carrier: the SCREEN-80 passer with the highest S (ties T2, T1, E9), else the DISPLACE-70 passer with the highest S, else INC (the incumbent).
@@ -66,6 +69,8 @@ TIE_ORDER = ("T2", "T1", "E9")
 REFUSED_ADAPTER = "vsp_final_k4b_s2"
 FORBIDDEN_SHA_PREFIX = "543c4346"   # results/vsp_t_cases.json (VSP-T), identified by prefix: that file is never opened here
 FORBIDDEN_NAME = re.compile(r"vsp_?t|m1_test|m1_cases", re.I)
+PREREG_REL = "acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md"   # the one pre-registration the gate accepts (F2)
+HEX64 = re.compile(r"[0-9a-f]{64}")
 FORBIDDEN_FILES = ("results/m1_cases.json", "results/m1_test_cases.json", "results/vsp_dev2_cases.json", "results/vsp_dev3_cases.json")
 ARM_KEYS = {"base", "INC", "E9", "T1", "T2"}
 VOID_REL = "results/vsp_sft_k7t_void.json"   # committed evidence that T1 is void (fewer than 300 pairs survived): then no T1 arm is accepted
@@ -205,8 +210,10 @@ def read_family(entries, tags, cases, pin, pins=None):
     return [read_r6(e, cases, t, pin, pins) for e, t in zip(entries, tags)]
 
 
-def git_tracked_clean(root, path):
+def git_tracked_clean(root, path, want=PREREG_REL):
     p = Path(path)
+    if p.resolve() != (Path(root) / want).resolve():
+        raise Refused(f"the pre-registration must be exactly {want} of this repository (got {path})")
     if not p.is_file():
         raise Refused(f"pre-registration {path} does not exist")
     if subprocess.run(["git", "-C", str(root), "ls-files", "--error-unmatch", "--", str(p.resolve())], capture_output=True).returncode != 0:
@@ -378,6 +385,24 @@ def read_arms(arms, cases, pin, pins):
     return base, inc, vecs
 
 
+def carrier_shas(carrier, arms, pins):
+    """{tag: sha256 of its adapter_model.safetensors} for every carrier adapter, from the pins (round-6 adapters) or the m1dev provenance (K7 adapters)."""
+    tags = arm_adapters(carrier)
+    if carrier in ("INC", "E9"):
+        pinned = pins.get("adapters") if isinstance(pins.get("adapters"), dict) else {}
+        got = {t: pinned.get(t) for t in tags}
+    else:
+        got = {}
+        for t, e in zip(tags, arms[carrier]):
+            prov = load(e["provenance"])
+            inp = prov.get("inputs") if isinstance(prov, dict) and isinstance(prov.get("inputs"), dict) else {}
+            got[t] = inp.get("adapter_sha256")
+    bad = [t for t, v in got.items() if not (isinstance(v, str) and HEX64.fullmatch(v))]
+    if bad:
+        raise Refused("the carrier adapter sha256 is missing or malformed for " + ", ".join(bad) + (" (k7_pins.json adapters)" if carrier in ("INC", "E9") else " (m1dev provenance inputs.adapter_sha256)"))
+    return got
+
+
 def decision_record(arms, csha, root):
     return {"dev_cases_sha256": csha, "round6_decision_sha256": sha(Path(root) / "results" / "k6" / "gate_decision.json"),
             "run_ids": {"base": arms["base"]["run_id"], **{k: [e["run_id"] for e in arms[k]] for k in arms if k != "base"}}}
@@ -403,7 +428,7 @@ def decide(m, out, root=ROOT):
     bounds = {n: lower_bounds(res, L, v, inc_means) for n, v in vecs.items()}
     flags = {n: classify(n, stats[n], bounds[n], ref) for n in vecs}
     carrier, route = pick(flags, {n: stats[n]["S"] for n in vecs})
-    dec = {"carrier": carrier, "route": route, "carrier_adapters": list(arm_adapters(carrier)), "S": {n: s["S"] for n, s in stats.items()},
+    dec = {"carrier": carrier, "route": route, "carrier_adapters": list(arm_adapters(carrier)), "carrier_adapter_sha256": carrier_shas(carrier, arms, pins), "S": {n: s["S"] for n, s in stats.items()},
            "S_halves": {n: {"H0": s["H0"], "H1": s["H1"]} for n, s in stats.items()}, "halves": L["halves"], "bootstrap": bounds,
            "flags": flags, "base_auroc": ref["base_auroc"], "length_auroc": ref["leff"], "base_bwins": ref["base_bwins"],
            "seed_aurocs": {n: s["seeds"] for n, s in stats.items()}, **decision_record(arms, csha, root)}
@@ -478,7 +503,7 @@ def _selftest_world(td, repo, rnd):
              for i in range(60) for lab, k in (("VULNERABLE", 0), ("SAFE", 3))]
     dev = td / "dev_cases.json"
     dev.write_text(json.dumps({"cases": cases}), encoding="utf-8")
-    prereg = repo / "acceptance/improve/PREREG.md"
+    prereg = repo / PREREG_REL
     prereg.write_text("x\n", encoding="utf-8")
     (repo / "results/k6/gate_decision.json").write_text("{}\n", encoding="utf-8")
     counter = [0]
@@ -493,15 +518,17 @@ def _selftest_world(td, repo, rnd):
         res, prov = td / f"r{counter[0]}.json", td / f"r{counter[0]}.prov.json"
         res.write_text(json.dumps({"per_case": rows}), encoding="utf-8")
         rid = str(900 + counter[0])
+        inputs = {"model": MODEL, "adapter": tag, "scorer": SCORER, **({"adapter_sha256": hashlib.sha256(tag.encode()).hexdigest()} if ref == REF_K7 else {})}
         prov.write_text(json.dumps({"result_sha256": sha(res), "cases_file_sha256": sha(dev), "ci": {"run_id": rid}, "git": {"dirty": False, "ref": ref},
-                                    "inputs": {"model": MODEL, "adapter": tag, "scorer": SCORER}}), encoding="utf-8")
+                                    "inputs": inputs}), encoding="utf-8")
         return {"result": str(res), "provenance": str(prov), "adapter": tag, "run_id": rid}
 
     def build(t2_signal):
         r6 = {t: entry(t, 0.12, REF_K6) for t in E9_ADAPTERS}
         r6[""] = entry("", 0.05, REF_K6)
         pins = {DEV_KEY: sha(dev), TEST_KEY: "t" * 64, FULL_KEY: "f" * 64,
-                "round6_dev": {(t or "base"): {"result": sha(e["result"]), "provenance": sha(e["provenance"])} for t, e in r6.items()}}
+                "round6_dev": {(t or "base"): {"result": sha(e["result"]), "provenance": sha(e["provenance"])} for t, e in r6.items()},
+                "adapters": {t: hashlib.sha256(t.encode()).hexdigest() for t in E9_ADAPTERS}}
         (repo / "acceptance/improve/k7_pins.json").write_text(json.dumps(pins), encoding="utf-8")
         arms = {"base": r6[""], "INC": [r6[t] for t in INC], "E9": [r6[t] for t in E9_ADAPTERS],
                 "T2": [entry(t, t2_signal, REF_K7) for t in CHALLENGERS["T2"]]}

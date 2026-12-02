@@ -202,3 +202,27 @@ committed as the evidence record; a data count, no model score). Nothing was loo
   mutant FAILS (16 failures); the real ci_step.sh passes.
 - Attestation filename: the plan names results/k7/m1test_unread.json, which would match the *m1test* rule of check_k7_untouched and C14; it will be named
   results/k7/test_unread_attestation.json.
+
+## K7 review fixes: adapter sha binding, ordering, T2 flag pin, canonical carriers (round 7, 2026-12-03)
+Four findings of the independent review (F1 adapter sha, F2 ordering, F3 T2 flags, F4 canonical carrier lists) plus the F5 comment. Each fix is fail-first: the extended checkers were run
+against the code of 826b199 (a `git archive` copy in /tmp, `--gate` / `--target` / `--scripts-dir` pointing at it) and FAILED; on the fixed code they pass. Nothing was loosened: the
+fixtures only gained the new fields (carrier_adapter_sha256 in decisions, inputs.adapter_sha256 in K7 provenance, the pre-registration and attestation committed in every synthetic tree).
+- Fail-first, 826b199 code under the new checkers: check_k7_plan 106 failures (CANON_CARRIER 20, CANON_SHA 16, FLAGS_DEV 20, ORDER_DEV 16, ORDER_TEST 24, PROV_ADAPTER_SHA 4, STEP_DECISION_OK / _PIN /
+  _UNTRACKED / _MODIFIED 4, STRAY_COMMENT 2); check_k7_gate 58 failures (REFUSE_SHA 16, REFUSE_PREREG_PATH 2, STAGE1_REFUSE 1, SHA_NONCARRIER 1 and every decision case, which now must carry
+  carrier_adapter_sha256); check_k7_target 34 failures (REFUSE_ORDER 11, REFUSE_DEC_ADSHA 14, REFUSE_ADSHA 9). Fixed code: all seven checkers exit 0.
+- The reviewer's confirmed F3 inputs are cases: `--seed 0 --pool-loss 0`, `--items-file results/x.json --epochs 9`, `--lr 1e-3` (plus 14 more) are refused with "--seed N" in the message;
+  F4's hand-written decision (any carrier_adapters list) is refused by ci_plan (CANON_CARRIER, CANON_SHA).
+- Test-hygiene finding while writing the gate cases: refuse hooks in check_k7_gate.py edit the manifest's entry dicts in place and those dicts are shared with the world W's arms, so a
+  later refusal in W can come from an earlier hook's leaked edit (it showed as "vsp_final_k4b_s2 is refused" in a case that should have been accepted). The new F1 / F2 gate cases use a
+  fresh world (k7fix) so every refusal is for its own reason. The older cases were left as they are.
+- Mutants of the fixed code (26 over scripts/imp_k7_gate.py, imp_k7_target.py, ci_plan.py, ci_step.sh; harness /tmp/k7mut.py, run with `--only` where a checker has it): CAUGHT 26 of 26 after one
+  strengthening. G1 adapter sha shape unchecked, G2 / G2b any tracked clean file accepted as pre-registration (decision, stage 1), G3 K7 sha derived instead of read from the provenance, G4 round-6 sha
+  not read from the pins, G5 missing sha not refused; T1 test provenance sha not compared, T2 order files not checked, T3 decision sha vs k7 pin not compared, T6 modified attestation passes;
+  P1 order files not required, P2 any TRAIN_FLAGS accepted, P3 carrier_adapters not canonical, P4 carrier not restricted, P5 sha map not required, P6 sha map keys not compared to carrier_adapters,
+  P7 a modified file counts as clean, P8 an untracked file counts as clean; S1 decision sha ignored, S2 pin need not agree with decision, S3 untracked / modified decision read, S4 provenance does not
+  record the adapter sha, S5 neither pin nor decision needed, S6 provenance hash capped (a 66 MB adapter case exposes it).
+- GAP found and closed: mutants T4 (sha map may name adapters beyond carrier_adapters) and T5 (sha map shape unchecked) SURVIVED the first target checker: the extra key was a round-6 name, refused by the
+  pin comparison, and the malformed shas were refused because the test provenance did not repeat them. New REFUSE_DEC_ADSHA cases: an extra key that is in no pin (vsp_unrelated), and a T2 carrier (no pin)
+  whose decision sha is "abc" / upper-case / 63 digits / empty while its test provenance repeats the same value. T4 and T5 then FAIL (1 and 4 failures); the real target passes.
+- EQUIVALENT / not covered: ci_step.sh does not require a decision sha for a vsp_k7_* tag (a pin-only tag passes); ci_plan refuses a decision without the full sha map before ci_step is reached, so the
+  pin-only path serves round-6 adapters only. The gate requires carrier_adapter_sha256 only for the carrier arm; a non-carrier T2 without it is accepted (SHA_NONCARRIER).

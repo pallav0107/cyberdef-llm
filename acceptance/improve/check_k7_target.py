@@ -24,6 +24,12 @@ THE TARGET CONTRACT (this checker is the spec; manifest / decision shapes are in
   lines, if_count, static_count, function_count; IMPORTED): AUROC - max(b, 1 - b) > 2 SE, SE = std of the paired-bootstrap difference (same
   resample indices); a constant baseline is not skipped. MET-0.80 iff every score meets a80, (b), (c); else MET-0.70 iff every score meets a70,
   (b), (c); else NOT MET.
+  REVIEW FIXES (round 7, 2026-12-03; fail-first, see MUTATION_PROOF.md):
+  F1  the decision carries carrier_adapter_sha256 = exactly one lower-case 64-hex sha256 per carrier adapter (a round-6 adapter's equals its k7_pins.json "adapters"
+      pin); every carrier adapter's TEST provenance has inputs.adapter_sha256 equal to the decision's (the adapter scored on test is the one bound at decision
+      time); a missing, different or malformed one is a refusal. The base (blank adapter) has none.
+  F2  acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md and results/k7/test_unread_attestation.json are tracked by git and unmodified vs HEAD (of the script's
+      repo), else a refusal.
   Output JSON: {"outcome": "MET-0.80" | "MET-0.70" | "NOT MET", "reasons": [...], "carrier", "n_clusters", "per_score": [{"auroc", "auroc_ci90": [lo, hi]
   (percentiles 5 and 95 of the cluster-bootstrap AUROC), "lb_vs_base", "lb_vs_base_cluster", <baseline>: {"baseline_auroc", "se"}}]}.
 """
@@ -199,11 +205,13 @@ DEV_PIN = "d" * 64
 
 
 def mk_entry(lab, tree, tag, p, dev, *, ref=C.REF_K7, dirty=False, model=C.MODEL, scorer="selective", prov_adapter=None, cases_sha=None, run_id=None,
-             entry_run_id="same", tamper=False, per_case=None):
+             entry_run_id="same", tamper=False, per_case=None, adapter_sha=None, nosha=False):
     d = lab.dir("ent")
     stem = f"e{lab.n}"
     e = K.write_entry(d, stem, tag, p, dev["cases"], dev["sha"] if cases_sha is None else cases_sha, ref=ref, dirty=dirty, model=model, scorer=scorer,
                       prov_adapter=prov_adapter, run_id=run_id, entry_run_id=entry_run_id, tamper=tamper, per_case=per_case)
+    if tag and not nosha:   # what ci_step.sh provenance records on the m1test run: inputs.adapter_sha256 of the adapter that was scored
+        C.stamp_adapter_sha(e, adapter_sha)
     name = "qwen3.8-27b" if not tag else tag
     res = Path(tree) / f"results/ci_ev_{name}_m1test.json"
     res.parent.mkdir(parents=True, exist_ok=True)
@@ -214,7 +222,7 @@ def mk_entry(lab, tree, tag, p, dev, *, ref=C.REF_K7, dirty=False, model=C.MODEL
 
 
 def make_world(lab, dev, base_p, score_ps, *, carrier="INC", adapters=None, decision="committed", dec_mod=None, pins_mod=None, entry_kw=None, base_kw=None,
-               hook=None, decoy=False, strays=(), manifest_adapters=None, tree_mod=None, rel=DEC_REL, files_extra=None):
+               hook=None, decoy=False, strays=(), manifest_adapters=None, tree_mod=None, rel=DEC_REL, files_extra=None, order="all"):
     """a fresh temp git repo holding the installed target and the fixture decision; returns (manifest path, repo)."""
     tree = lab.dir("tree")
     src_tree = lab.dir("srctree") if decoy else tree
@@ -234,7 +242,7 @@ def make_world(lab, dev, base_p, score_ps, *, carrier="INC", adapters=None, deci
         K.init_repo(src_tree)
     ads = list({"INC": C.INC, "E9": C.ALL9, "T1": C.CHALLENGERS["T1"], "T2": C.CHALLENGERS["T2"]}[carrier] if adapters is None else adapters)
     body = {"carrier": carrier, "route": "SCREEN-80", "carrier_adapters": ads, "dev_cases_sha256": DEV_PIN, "round6_decision_sha256": C.sha_text(k6dec),
-            "S": {}}
+            "carrier_adapter_sha256": {t: C.adapter_sha_of(t) for t in ads}, "S": {}}
     if dec_mod:
         dec_mod(body)
     path = tree / rel
@@ -243,7 +251,21 @@ def make_world(lab, dev, base_p, score_ps, *, carrier="INC", adapters=None, deci
         K.put(path, text)
     if tree_mod:
         tree_mod(tree)
+    if order != "no_prereg":
+        K.put(tree / C.PREREG_REL, "# fixture pre-registration\n")
+    if order != "no_attest":
+        K.put(tree / C.ATTEST_REL, '{"test_unread": true}\n')
     K.commit_all(tree)
+    okind, _, owhich = order.partition("_")
+    orel = {"prereg": C.PREREG_REL, "attest": C.ATTEST_REL}.get(owhich)
+    if orel and okind in ("untracked", "modified", "staged"):
+        if okind == "modified":
+            K.put(tree / orel, (tree / orel).read_text() + "\nedited\n")
+        else:
+            K.git(tree, "rm", "-q", "--cached", orel)
+            K.git(tree, "commit", "-q", "-m", "untrack order file")
+            if okind == "staged":
+                K.git(tree, "add", orel)
     if decision == "untracked":
         K.git(tree, "rm", "-q", "--cached", rel)
         K.git(tree, "commit", "-q", "-m", "untrack")
@@ -502,6 +524,39 @@ def suite(target, scripts, only=None):
         guarded(code, desc, go)
     for mode in ("missing", "untracked", "modified", "staged", "malformed"):
         refuse("REFUSE_DECISION", f"the K7 decision is {mode}", decision=mode)
+    # F2: the pre-registration and the test-unread attestation are tracked and unmodified before the M1-test read
+    for order in ("no_prereg", "no_attest", "untracked_prereg", "untracked_attest", "modified_prereg", "modified_attest", "staged_prereg", "staged_attest"):
+        refuse("REFUSE_ORDER", f"the order files: {order}", order=order)
+    refuse("REFUSE_ORDER", "an E9 carrier, no pre-registration", carrier="E9", order="no_prereg")
+    refuse("REFUSE_ORDER", "an E9 carrier, the attestation modified", carrier="E9", order="modified_attest")
+    refuse("REFUSE_ORDER", "a T2 carrier, the attestation untracked", carrier="T2", order="untracked_attest")
+    # F1: the decision binds one adapter sha256 per carrier adapter, and the test provenance must carry the same
+    good_sha = {t: C.adapter_sha_of(t) for t in C.INC}
+    refuse("REFUSE_DEC_ADSHA", "the decision has no carrier_adapter_sha256", dec_mod=lambda b: b.pop("carrier_adapter_sha256"))
+    refuse("REFUSE_DEC_ADSHA", "carrier_adapter_sha256 is a list", dec_mod=lambda b: b.update(carrier_adapter_sha256=list(good_sha.values())))
+    refuse("REFUSE_DEC_ADSHA", "carrier_adapter_sha256 lacks one adapter", dec_mod=lambda b: b["carrier_adapter_sha256"].pop(C.INC[2]))
+    refuse("REFUSE_DEC_ADSHA", "carrier_adapter_sha256 has an extra adapter", dec_mod=lambda b: b["carrier_adapter_sha256"].update({"vsp_unrelated": "a" * 64}))
+    refuse("REFUSE_DEC_ADSHA", "a sha256 that is not 64 hex digits", dec_mod=lambda b: b["carrier_adapter_sha256"].update({C.INC[0]: "abc"}))
+    refuse("REFUSE_DEC_ADSHA", "an upper-case sha256", dec_mod=lambda b: b["carrier_adapter_sha256"].update({C.INC[0]: "A" * 64}))
+    refuse("REFUSE_DEC_ADSHA", "a null sha256", dec_mod=lambda b: b["carrier_adapter_sha256"].update({C.INC[0]: None}))
+    refuse("REFUSE_DEC_ADSHA", "an E9 decision without carrier_adapter_sha256", carrier="E9", dec_mod=lambda b: b.pop("carrier_adapter_sha256"))
+    refuse("REFUSE_DEC_ADSHA", "a T2 decision without carrier_adapter_sha256", carrier="T2", dec_mod=lambda b: b.pop("carrier_adapter_sha256"))
+    # a T2 carrier has no k7 pin: only the shape of the decision's sha256 can refuse these (the test provenance below carries the SAME malformed value)
+    for desc, val in (("a short string", "abc"), ("upper-case hex", "A" * 64), ("63 hex digits", "a" * 63), ("an empty string", "")):
+        refuse("REFUSE_DEC_ADSHA", f"a T2 decision whose sha256 is {desc} and whose test provenance repeats it", carrier="T2",
+               dec_mod=lambda b, val=val: b["carrier_adapter_sha256"].update({C.CHALLENGERS["T2"][0]: val}), entry_kw={0: {"adapter_sha": val}})
+    # a round-6 adapter's decision sha must be the k7 pin (the scored adapter and the decision agree with each other, both differ from the pin)
+    refuse("REFUSE_DEC_ADSHA", "the decision's sha256 of a round-6 adapter differs from its k7 pin (the test provenance agrees with the decision)",
+           dec_mod=lambda b: b["carrier_adapter_sha256"].update({C.INC[1]: "b" * 64}), entry_kw={1: {"adapter_sha": "b" * 64}})
+    refuse("REFUSE_ADSHA", "a seed's test provenance has no adapter_sha256", entry_kw={1: {"nosha": True}})
+    refuse("REFUSE_ADSHA", "the first seed's test provenance has no adapter_sha256", entry_kw={0: {"nosha": True}})
+    refuse("REFUSE_ADSHA", "a seed's test provenance adapter_sha256 differs from the decision's", entry_kw={2: {"adapter_sha": "c" * 64}})
+    refuse("REFUSE_ADSHA", "a seed's test provenance adapter_sha256 is the sha of ANOTHER carrier adapter", entry_kw={0: {"adapter_sha": C.adapter_sha_of(C.INC[1])}})
+    refuse("REFUSE_ADSHA", "a seed's test provenance adapter_sha256 is empty", entry_kw={1: {"adapter_sha": ""}})
+    refuse("REFUSE_ADSHA", "a T2 carrier whose test provenance adapter differs from the decision's", carrier="T2", entry_kw={1: {"adapter_sha": "d" * 64}})
+    refuse("REFUSE_ADSHA", "a T2 carrier whose test provenance has no adapter_sha256", carrier="T2", entry_kw={2: {"nosha": True}})
+    refuse("REFUSE_ADSHA", "an E9 carrier whose seventh adapter's test provenance differs from the decision's", carrier="E9", entry_kw={6: {"adapter_sha": "e" * 64}})
+    refuse("REFUSE_ADSHA", "an E9 carrier whose test provenance lacks adapter_sha256 on one adapter", carrier="E9", entry_kw={4: {"nosha": True}})
     refuse("REFUSE_DECISION", "the decision lives in another repo than the script's (decoy)", decoy=True)
     refuse("REFUSE_DECISION", "the decision file is at another path of the same repo", rel="results/k7/decision_copy.json")
     refuse("REFUSE_DECISION", "carrier is not one of INC / E9 / T1 / T2", dec_mod=lambda b: b.update(carrier="F2"))

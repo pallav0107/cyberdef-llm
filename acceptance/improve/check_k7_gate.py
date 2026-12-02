@@ -24,6 +24,13 @@ THE GATE CONTRACT (this checker is the spec; the manifest, decision and exit cod
                sha256 (result or provenance) is not the pinned one of its tag; a NEW file (T1, T2) with git.ref other than refs/heads/k7, a dirty
                tree, a run id that differs from the entry's, another model or scorer or adapter, a result_sha256 mismatch, per_case rows missing /
                duplicated / non-finite; a missing or git-untracked pre-registration; an existing --out (left untouched); vsp_final_k4b_s2.
+
+REVIEW FIXES (round 7, 2026-12-03; fail-first, see MUTATION_PROOF.md):
+  F1  the decision carries carrier_adapter_sha256 = {tag: sha256 of out/imp_<tag>/adapter_model.safetensors} for EVERY carrier adapter: round-6 adapters (INC, E9)
+      from k7_pins.json "adapters", K7 adapters (T1, T2) from inputs.adapter_sha256 of their m1dev provenance (written by ci_step.sh provenance). A carrier
+      adapter whose sha256 is missing or not 64 lower-case hex digits is a refusal (exit 2, no decision). A non-carrier arm needs none.
+  F2  pre_registration must be EXACTLY <repo>/acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md (tracked, unmodified vs HEAD); any other tracked clean file is
+      refused, in the decision and in --stage1 alike.
 """
 from __future__ import annotations
 
@@ -152,6 +159,7 @@ class World:
         self.test_path, self.full_path = self.dir / "data" / "neutral_a.json", self.dir / "data" / "neutral_b.json"
         self.test_sha, self.full_sha = K.cases_file(self.test_path, test), K.cases_file(self.full_path, full)
         self.r6 = {}      # tag or "base" -> entry
+        self.sha_by_prov = {}   # provenance path of a K7 entry -> the adapter sha256 stamped into it
         self.n = 0
         self.tree = self.dir / "tree"
         self.dec6 = '{"decision": "GO", "winner": "F2"}\n'
@@ -197,9 +205,13 @@ class World:
         out = []
         for tag, p in zip(C.CHALLENGERS[T], plists):
             self.n += 1
-            out.append(K.write_entry(self.dir / "entries", f"{tag}_{self.n}", tag, p, self.cases, self.dev_sha, ref=kw.get("ref", C.REF_K7),
-                                     run_id=str(300000 + self.n), dirty=kw.get("dirty", False), model=kw.get("model", C.MODEL),
-                                     scorer=kw.get("scorer", K.SELECTIVE)))
+            e = K.write_entry(self.dir / "entries", f"{tag}_{self.n}", tag, p, self.cases, self.dev_sha, ref=kw.get("ref", C.REF_K7),
+                              run_id=str(300000 + self.n), dirty=kw.get("dirty", False), model=kw.get("model", C.MODEL),
+                              scorer=kw.get("scorer", K.SELECTIVE))
+            sha = C.sha_text(f"adapter {tag} {self.dir.name} {self.n}")   # a distinct sha256 per entry: the gate must copy THIS one, not derive one from the tag
+            C.stamp_adapter_sha(e, sha)
+            self.sha_by_prov[e["provenance"]] = sha
+            out.append(e)
         return out
 
     def pins(self, drop=None):
@@ -302,6 +314,12 @@ def dec_problem(dec, w, m, v, carrier, route, cands):
     want_ad = {"INC": C.INC, "E9": C.ALL9, "T1": C.CHALLENGERS["T1"], "T2": C.CHALLENGERS["T2"]}[carrier]
     if dec.get("carrier_adapters") != want_ad:
         return f"carrier_adapters {dec.get('carrier_adapters')!r}"
+    if carrier in ("INC", "E9"):
+        want_sha = {t: K.ADAPTER_SHAS[t] for t in want_ad}
+    else:
+        want_sha = {t: w.sha_by_prov[e["provenance"]] for t, e in zip(want_ad, m["arms"][carrier])}
+    if dec.get("carrier_adapter_sha256") != want_sha:
+        return f"carrier_adapter_sha256 {dec.get('carrier_adapter_sha256')!r}, want {want_sha!r} (round-6 adapters: k7_pins.json adapters; K7 adapters: inputs.adapter_sha256 of their m1dev provenance)"
     S = dec.get("S")
     if not isinstance(S, dict):
         return f"S is {S!r}, want {{arm: statistic}}"
@@ -637,6 +655,10 @@ def suite(gate, scripts, only=None):
         rc, so, se, dec, out = w.run({"dev_cases": str(w.dev_path), "pre_registration": str(w.tree / "missing.md"), "seed0": e}, args=["--stage1", "T1"])
         if rc != 2:
             fail("STAGE1_REFUSE", f"a stage-1 run without a pre-registration: exit {rc} (want 2)")
+        e = w.chal("T1", [p])[0]
+        rc, so, se, dec, out = w.run({"dev_cases": str(w.dev_path), "pre_registration": str(w.tree / "scripts" / "imp_k7_gate.py"), "seed0": e}, args=["--stage1", "T1"])
+        if rc != 2 or out.is_file():
+            fail("STAGE1_REFUSE", f"a stage-1 run whose pre-registration is another tracked, unmodified file: exit {rc} (want 2)")
     guard("STAGE1", "stage 1", stage1)
     # ---------------------------------------------------------- refusals
     T2ok = lo(W, 0.86)
@@ -746,6 +768,39 @@ def suite(gate, scripts, only=None):
                 fail(code, f"{desc}: exit {rc} (want 2), output written={out.is_file()}, stderr {se.strip()[-100:]!r}")
     guard("REFUSE_NEW", "new-file refusals", new_file_refusals)
     refuse_case("REFUSE_PREREG", "the pre-registration file does not exist", W, prereg=W.tree / "nope" / "PREREG.md")
+    # F2: exactly the pinned pre-registration path; another tracked, unmodified file is not a pre-registration.
+    # Wf is a FRESH world: refuse hooks above edit the manifest's entry dicts in place, and those are shared with W's arms (a refusal there could come from a leaked edit).
+    Wf = lab.world("k7fix")
+    refuse_case("REFUSE_PREREG_PATH", "a tracked, unmodified file that is not the R7 pre-registration (the gate script itself)", Wf, prereg=Wf.tree / "scripts" / "imp_k7_gate.py")
+    refuse_case("REFUSE_PREREG_PATH", "a tracked, unmodified file that is not the R7 pre-registration (the round-6 decision)", Wf, prereg=Wf.tree / "results" / "k6" / "gate_decision.json")
+
+    def prereg_spelled():
+        w = lab.world("prereg3")
+        rc, so, se, dec, out = w.run(w.manifest(prereg=w.tree / "acceptance" / "improve" / ".." / "improve" / Path(C.PREREG_REL).name))
+        if rc != 0:
+            fail("PREREG_PATH_OK", f"the pre-registration spelled with a dot-dot component (same file) is refused (exit {rc}): {se.strip()[-100:]}")
+    guard("PREREG_PATH_OK", "the pre-registration path, another spelling", prereg_spelled)
+
+    # F1: a carrier adapter sha256 must be bound in the decision
+    def sha_refusals():
+        t2 = lo(Wf, 0.86)
+        for k in range(3):
+            refuse_case("REFUSE_SHA", f"a T2 carrier whose seed-{k} provenance has no adapter_sha256", Wf, T2=t2,
+                        hook=lambda m, k=k: edit_prov(m["arms"]["T2"][k], lambda p: p["inputs"].pop("adapter_sha256")))
+        for desc, val in (("a short string", "abc123"), ("63 hex digits", "a" * 63), ("65 hex digits", "a" * 65), ("upper-case hex", "A" * 64), ("an integer", 123),
+                          ("null", None), ("an empty string", ""), ("a list", ["a" * 64])):
+            refuse_case("REFUSE_SHA", f"a T2 carrier whose seed-1 adapter_sha256 is {desc}", Wf, T2=t2,
+                        hook=lambda m, val=val: edit_prov(m["arms"]["T2"][1], lambda p: p["inputs"].update(adapter_sha256=val)))
+        refuse_case("REFUSE_SHA", "an INC carrier and k7_pins.json has no adapters object", Wf, pins_drop=lambda p: p.pop("adapters"))
+        refuse_case("REFUSE_SHA", "an INC carrier and k7_pins.json lacks vsp_sft_r2_s1", Wf, pins_drop=lambda p: p["adapters"].pop("vsp_sft_r2_s1"))
+        refuse_case("REFUSE_SHA", "an INC carrier and the pin of vsp_sft_r2 is not a sha256", Wf, pins_drop=lambda p: p["adapters"].update(vsp_sft_r2="xyz"))
+        w9 = lab.world("e9sha", e9_t=0.88)
+        refuse_case("REFUSE_SHA", "an E9 carrier and k7_pins.json lacks vsp_final_k4b_s2_r2", w9, pins_drop=lambda p: p["adapters"].pop("vsp_final_k4b_s2_r2"))
+        refuse_case("REFUSE_SHA", "an E9 carrier and the pin of vsp_sft_r1 is null", w9, pins_drop=lambda p: p["adapters"].update(vsp_sft_r1=None))
+        # a challenger that is NOT the carrier needs no adapter sha256: the incumbent stays, and the decision still carries the three F2 pins
+        decide_case("SHA_NONCARRIER", "a weak T2 without adapter_sha256 is not the carrier: the INC decision is written", Wf, T2=lo(Wf, 0.69), expect=("INC", "INCUMBENT"),
+                    hook=lambda m: [edit_prov(e, lambda p: p["inputs"].pop("adapter_sha256")) for e in m["arms"]["T2"]])
+    guard("REFUSE_SHA", "carrier adapter sha256", sha_refusals)
 
     def untracked_prereg():
         w = lab.world("prereg2")

@@ -33,6 +33,18 @@ THE PLAN CONTRACT (this checker is the spec; literals are the plan's section 5):
             acceptance/improve/k7_pins.json adapters[tag] (else ::error:: ... adapter ... sha256, exit 1; m1dev needs no pin because the adapter is
             trained in the same run); for m1dev AND m1test an existing results/ci_ev_<tag or slug>_<set>.json is refused (::error:: ... already
             exists, exit 1, the file untouched: one result per tag); other sets carry neither rule.
+
+REVIEW FIXES (round 7, 2026-12-03; each is fail-first, see MUTATION_PROOF.md):
+  F2 order  every round-7 m1dev or m1test plan is refused unless BOTH acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md and
+            results/k7/test_unread_attestation.json are tracked by git and unmodified vs HEAD (missing, untracked, staged-only and modified are all refused).
+  F3 flags  TRAIN_FLAGS of a round-7 m1dev run may be empty or exactly one "--seed N" / "--seed=N" and nothing else (no --pool-loss, --items-file, --epochs, --lr,
+            a second --seed ...).
+  F4 canon  the m1test decision must carry carrier in {INC, E9, T2} whose carrier_adapters is that carrier's canonical list (INC = vsp_sft_r2[_s1|_s2], E9 = the 9,
+            T2 = vsp_k7_t2[_s1|_s2]) and carrier_adapter_sha256 = one 64-hex sha256 per carrier adapter and no other key.
+  F1 step   ci_step.sh test, m1test, non-blank tag: the adapter sha256 must equal the TRACKED decision's carrier_adapter_sha256[tag]; k7_pins.json adapters[tag] is
+            the fallback and where both exist they must agree; a decision file that is untracked or modified is refused. ci_step.sh provenance records the adapter's
+            full sha256 as inputs.adapter_sha256 of every result provenance (existing fields unchanged).
+  F5        the "# attempt 5 (dev2 gate winner K4b)" comment sits on the K4b DATA row and on no stray line.
 """
 from __future__ import annotations
 
@@ -81,10 +93,14 @@ DUMP = ("import json,sys; sys.path.insert(0,'scripts'); import ci_plan as c; "
         "print(json.dumps({'TEST_SETS': c.TEST_SETS, 'SET_FILES': c.SET_FILES, 'DATA': {k: list(v) for k, v in c.DATA.items()}, 'PAIR_BAL': c.PAIR_BAL}))")
 
 
-def make_tree(scripts_dir, decision=None, mode="committed", stage1=None):
+ORDER_FILES = (C.PREREG_REL, C.ATTEST_REL)
+
+
+def make_tree(scripts_dir, decision=None, mode="committed", stage1=None, order="all"):
     """temp git repo with scripts/ci_plan.py + ci_route.py, results/k7/gate_decision.json and results/k7/stage1_<T>.json.
     decision: None | dict | str (raw text); stage1: {"T1": dict | str | None, ...}; mode (decision and stage1 alike): committed | untracked |
-    modified | staged."""
+    modified | staged. order: all | no_prereg | no_attest | untracked_prereg | untracked_attest | modified_prereg | modified_attest | staged_prereg |
+    staged_attest (the pre-registration and the attestation are committed with the tree unless this says otherwise)."""
     t = K.tmpdir("k7plan_")
     (t / "scripts").mkdir()
     for f in ("ci_plan.py", "ci_route.py"):
@@ -92,6 +108,10 @@ def make_tree(scripts_dir, decision=None, mode="committed", stage1=None):
     K.init_repo(t)
     K.put(t / "README", "x\n")
     files = {}
+    if order != "no_prereg":
+        files[C.PREREG_REL] = "# fixture pre-registration\n"
+    if order != "no_attest":
+        files[C.ATTEST_REL] = '{"test_unread": true}\n'
     if decision is not None:
         files[GATE_REL] = decision if isinstance(decision, str) else json.dumps(decision)
     for T, body in (stage1 or {}).items():
@@ -103,25 +123,38 @@ def make_tree(scripts_dir, decision=None, mode="committed", stage1=None):
     for rel, text in files.items():
         K.put(t / rel, text)
     K.commit_all(t)
+    kind, _, which = order.partition("_")
+    orel = {"prereg": C.PREREG_REL, "attest": C.ATTEST_REL}.get(which)
+    if orel and kind in ("untracked", "modified", "staged"):
+        if kind == "modified":
+            K.put(t / orel, files[orel] + "\n\nedited\n")
+        else:
+            K.git(t, "rm", "-q", "--cached", orel)
+            K.git(t, "commit", "-q", "-m", "untrack order file")
+            if kind == "staged":
+                K.git(t, "add", orel)
     for rel, text in files.items():
+        if rel in ORDER_FILES:
+            continue
         if mode == "untracked":
             K.git(t, "rm", "-q", "--cached", rel)
         elif mode == "modified":
             K.put(t / rel, text + "\n\n")
         elif mode == "staged":
             K.git(t, "rm", "-q", "--cached", rel)
-    if files and mode == "untracked":
+    fl = [r for r in files if r not in ORDER_FILES]
+    if fl and mode == "untracked":
         K.git(t, "commit", "-q", "-m", "untrack")
-    elif files and mode == "staged":
+    elif fl and mode == "staged":
         K.git(t, "commit", "-q", "-m", "untrack")
-        for rel in files:
+        for rel in fl:
             K.git(t, "add", rel)
     return t
 
 
 def dec(carrier="T1", adapters=None, route="SCREEN-80"):
     ad = {"T1": T1, "T2": T2, "INC": C.INC, "E9": C.ALL9}[carrier] if adapters is None else adapters
-    return {"carrier": carrier, "route": route, "carrier_adapters": list(ad)}
+    return {"carrier": carrier, "route": route, "carrier_adapters": list(ad), "carrier_adapter_sha256": {t: C.adapter_sha_of(t) for t in ad}}
 
 
 def plan(tree, **env):
@@ -170,9 +203,9 @@ def run(scripts_dir):
         if sorted(v[1].split()) != sorted(want):
             fail("DATA", f"{nm!r}: flags {v[1]!r}, want the F2 recipe {d['PAIR_BAL']!r}" + (" plus --pool-loss 1 --pool-bank 64" if nm == D_T2 else ""))
 
-    def case(label, expect_ok, decision=None, mode="committed", needle=None, must=None, stage1=None, **env):
+    def case(label, expect_ok, decision=None, mode="committed", needle=None, must=None, stage1=None, order="all", **env):
         code = label.split(":")[0]
-        t = make_tree(scripts_dir, decision, mode, stage1)
+        t = make_tree(scripts_dir, decision, mode, stage1, order)
         try:
             rc, out = plan(t, **env)
         finally:
@@ -286,6 +319,65 @@ def run(scripts_dir):
     case("REFUSE_K7_ELSEWHERE: K7 T2 data trained and scored on VSP-T", False, **both("vsp_k7_t2", D_T2, 0, ts=VSPT_SET))
     case("REFUSE_K7_ELSEWHERE: vsp_k7_t2 with another data choice on a non-M1 set (train only)", False, STEPS="train only", TAG="vsp_k7_t2", DATA=K2_FINAL)
     case("REFUSE_K7_ELSEWHERE: K7 data trained for a non-K7 tag, train only", False, STEPS="train only", TAG="vsp_sft_x", DATA=D_T2)
+    # ---- F2: the pre-registration and the test-unread attestation are tracked and unmodified before ANY round-7 plan
+    for order, what in (("no_prereg", "the pre-registration is missing"), ("no_attest", "the attestation is missing"),
+                        ("untracked_prereg", "the pre-registration is untracked"), ("untracked_attest", "the attestation is untracked"),
+                        ("modified_prereg", "the pre-registration is modified vs HEAD"), ("modified_attest", "the attestation is modified vs HEAD"),
+                        ("staged_prereg", "the pre-registration is staged but not committed"), ("staged_attest", "the attestation is staged but not committed")):
+        want = "VSP_SFT_R7_PREREG" if order.endswith("prereg") else "test_unread_attestation"
+        case(f"ORDER_DEV: m1dev T2 seed 0, {what}", False, needle=want, order=order, **both("vsp_k7_t2", D_T2, 0))
+        case(f"ORDER_DEV: m1dev T2 stage 2, {what}", False, stage1={"T2": CONT}, needle=want, order=order, **both("vsp_k7_t2_s1", D_T2, 1))
+        case(f"ORDER_TEST: m1test, the INC decision, the base model, {what}", False, dec("INC"), needle=want, order=order, **test("", TEST7))
+        case(f"ORDER_TEST: m1test, the INC decision, a carrier adapter, {what}", False, dec("INC"), needle=want, order=order, **test("vsp_sft_r2", TEST7))
+        case(f"ORDER_TEST: m1test, the T2 decision, a carrier adapter, {what}", False, dec("T2"), needle=want, order=order, **test("vsp_k7_t2", TEST7))
+    case("ORDER_OK: both files committed: the T2 seed-0 plan is allowed", True, must=dev_m, **both("vsp_k7_t2", D_T2, 0))
+    case("ORDER_OK: both files committed: the INC m1test plan is allowed", True, dec("INC"), must=test_m, **test("vsp_sft_r2", TEST7))
+    case("ORDER_ELSEWHERE: a non-K7 plan needs neither file", True, order="no_prereg", must="vspdev2=results/vsp_dev2_cases.json", **test("", DEV2_SET))
+    # ---- F3: TRAIN_FLAGS of a round-7 m1dev run may hold nothing but --seed N
+    for flags in ("--seed 0 --pool-loss 0", "--seed 0 --pool-bank 8", "--pool-loss 0", "--items-file results/x.json --epochs 9", "--items-file results/x.json",
+                  "--lr 1e-3", "--seed 0 --lr 1e-3", "--epochs 3 --seed 0", "--seed=0 --epochs 3", "--seed 0 --seed 0", "--seed", "--seed x", "--seed 0 x",
+                  "--seed 0 --pair-loss 0", "--length-match", "--seed 0.5", "--seed -0"):
+        case(f"FLAGS_DEV: TRAIN_FLAGS '{flags}' is refused", False, needle="--seed N", **both("vsp_k7_t2", D_T2, None, TRAIN_FLAGS=flags))
+    for flags in ("--seed 1 --epochs 3", "--seed 1 --lr 1e-3", "--epochs 3"):
+        case(f"FLAGS_DEV: stage 2, TRAIN_FLAGS '{flags}' is refused", False, stage1={"T2": CONT}, needle="--seed N", **both("vsp_k7_t2_s1", D_T2, None, TRAIN_FLAGS=flags))
+    for flags, tag, seed in (("", "vsp_k7_t2", None), ("--seed 0", "vsp_k7_t2", None), ("--seed=0", "vsp_k7_t2", None), ("  --seed 0  ", "vsp_k7_t2", None),
+                             ("--seed 1", "vsp_k7_t2_s1", 1), ("--seed=2", "vsp_k7_t2_s2", 2)):
+        case(f"FLAGS_OK: TRAIN_FLAGS '{flags}' on {tag} is allowed", True, stage1={"T2": CONT}, must=dev_m, **both(tag, D_T2, None, TRAIN_FLAGS=flags))
+    # ---- F4: the decision's carrier and carrier_adapters are canonical, and one adapter sha256 each is recorded
+    E9L, INCL = list(C.ALL9), list(C.INC)
+
+    def dd(c0, ads=None, **over):
+        d = dec(c0, ads)
+        d.update(over)
+        return d
+    for lab, d_ in (("carrier INC with the nine adapters", dd("INC", E9L)), ("carrier E9 with the three F2 adapters", dd("E9", INCL)),
+                    ("carrier T2 with the F2 adapters", dd("T2", INCL)), ("carrier INC with two adapters", dd("INC", INCL[:2])),
+                    ("carrier INC with the adapters in another order", dd("INC", [INCL[1], INCL[0], INCL[2]])),
+                    ("carrier E9 with eight adapters", dd("E9", E9L[:8])), ("carrier T2 with a near miss", dd("T2", T2[:2] + ["vsp_k7_t2_s3"])),
+                    ("carrier T1 (void) with the T1 adapters", dd("T1")), ("an unknown carrier F2", dd("INC", carrier="F2")),
+                    ("no carrier", {k: v for k, v in dec("INC").items() if k != "carrier"}), ("carrier null", dd("INC", carrier=None))):
+        case(f"CANON_CARRIER: {lab}", False, d_, needle="carrier", **test("", TEST7))
+        case(f"CANON_CARRIER: {lab} (a carrier tag)", False, d_, needle="carrier", **test("vsp_sft_r2", TEST7))
+    good_sha = {t: C.adapter_sha_of(t) for t in INCL}
+    for lab, over in (("no carrier_adapter_sha256", {"carrier_adapter_sha256": None}), ("carrier_adapter_sha256 is a list", {"carrier_adapter_sha256": list(good_sha.values())}),
+                      ("one adapter sha256 missing", {"carrier_adapter_sha256": dict(list(good_sha.items())[:2])}),
+                      ("an extra key in carrier_adapter_sha256", {"carrier_adapter_sha256": {**good_sha, "vsp_sft_r1": "a" * 64}}),
+                      ("a sha256 that is not 64 hex digits", {"carrier_adapter_sha256": {**good_sha, INCL[0]: "abc123"}}),
+                      ("an upper-case sha256", {"carrier_adapter_sha256": {**good_sha, INCL[0]: "A" * 64}}),
+                      ("a null sha256", {"carrier_adapter_sha256": {**good_sha, INCL[0]: None}}), ("an empty carrier_adapter_sha256", {"carrier_adapter_sha256": {}})):
+        d_ = dd("INC", **over)
+        if over["carrier_adapter_sha256"] is None:
+            d_.pop("carrier_adapter_sha256")
+        case(f"CANON_SHA: {lab}, base", False, d_, needle="carrier_adapter_sha256", **test("", TEST7))
+        case(f"CANON_SHA: {lab}, a carrier tag", False, d_, needle="carrier_adapter_sha256", **test("vsp_sft_r2", TEST7))
+    # ---- F5: the K4b comment sits on the K4b DATA row, not on a stray line after the T2 entry
+    ci_lines = text.splitlines()
+    stray = [i for i, ln in enumerate(ci_lines) if ln.strip() == "# attempt 5 (dev2 gate winner K4b)"]
+    if stray:
+        fail("STRAY_COMMENT", f"ci_plan.py line {stray[0] + 1} is a stray '# attempt 5 (dev2 gate winner K4b)' line")
+    k4b = [ln for ln in ci_lines if ln.lstrip().startswith('"VSP-SFT K4b final: K4 final + diff-site target"')]
+    if len(k4b) != 1 or "# attempt 5 (dev2 gate winner K4b)" not in k4b[0]:
+        fail("STRAY_COMMENT", "the K4b final DATA row does not carry its '# attempt 5 (dev2 gate winner K4b)' comment")
     # ---- unchanged behaviour
     case("UNCHANGED_PILOT_VSPT: a K4b pilot tag on VSP-T", False, **test("vsp_pilot_k4b_x", VSPT_SET))
     case("UNCHANGED_FINAL_DEV2: a final tag on dev2", False, **test("vsp_final_k4b_x", DEV2_SET))
@@ -349,9 +441,12 @@ def pins_fail(path):
 
 
 # ------------------------------------------------------------------ scripts/ci_step.sh
-def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None, pinned_in_k6_only=False, cases_bad=False):
+def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None, pinned_in_k6_only=False, cases_bad=False, decision=None, dec_mode="committed",
+               pin_sha=None):
     """run `ci_step.sh test` in a temp repo; (exit code, output, the existing result's bytes afterwards or None).
-    adapter: ok | bad | absent; existing: tag whose result file already exists ('' = the slug's)."""
+    adapter: ok | bad | absent; existing: tag whose result file already exists ('' = the slug's).
+    decision: None (no results/k7/gate_decision.json) or the carrier_adapter_sha256 map the committed decision carries ("good" = the adapter's sha256);
+    dec_mode: committed | untracked | modified; pin_sha: the k7 pin of the tag instead of the adapter's sha256 (a disagreeing pin)."""
     t = K.tmpdir("k7step_")
     try:
         good = b"adapter-weights"
@@ -362,7 +457,7 @@ def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None, pi
         (t / "results/m1_test_cases.json").write_bytes(b"test")
         (t / "results/vsp_dev2_cases.json").write_bytes(b"dev2")
         flat = {C.DEV_KEY: hashlib.sha256(b"dev").hexdigest(), C.TEST_KEY: hashlib.sha256(b"test").hexdigest()}
-        K.write_json(t / C.PINS_REL, {**flat, "adapters": {tag: hashlib.sha256(good).hexdigest()} if (pinned and tag) else {}})
+        K.write_json(t / C.PINS_REL, {**flat, "adapters": {tag: pin_sha or hashlib.sha256(good).hexdigest()} if (pinned and tag) else {}})
         # GAP (mutation test, 2026-12-03): the k6 pins carry DIFFERENT case-file shas from the k7 pins. They used to be identical, so ci_step.sh reading the m1 case shas
         # from k6_pins.json instead of k7_pins.json survived; now that mutant refuses a file that matches the k7 pin.
         k6flat = {C.DEV_KEY: hashlib.sha256(b"k6 dev").hexdigest(), C.TEST_KEY: hashlib.sha256(b"k6 test").hexdigest()}
@@ -373,6 +468,17 @@ def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None, pi
             a = t / "out" / f"imp_{tag}" / "adapter_model.safetensors"
             a.parent.mkdir(parents=True)
             a.write_bytes(good if adapter == "ok" else b"tampered")
+        if decision is not None:
+            gsha = hashlib.sha256(good).hexdigest()
+            K.init_repo(t)
+            K.write_json(t / "results/k7/gate_decision.json", {"carrier": "T2", "carrier_adapters": [tag],
+                                                                 "carrier_adapter_sha256": {k: (gsha if v == "good" else v) for k, v in decision.items()}})
+            K.commit_all(t)
+            if dec_mode == "untracked":
+                K.git(t, "rm", "-q", "--cached", "results/k7/gate_decision.json")
+                K.git(t, "commit", "-q", "-m", "untrack")
+            elif dec_mode == "modified":
+                K.put(t / "results/k7/gate_decision.json", (t / "results/k7/gate_decision.json").read_text() + "\n ")
         slug = "qwen3.8-27b"
         rt = t / "rt"
         rt.mkdir()
@@ -452,6 +558,73 @@ def step_fail(path):
     case("STEP_ONCE_FRESH", "m1test, only another tag's result file exists", "m1test", good, "pass", existing="vsp_k7_t2")
     case("STEP_ONCE_FRESH", "m1dev, only another tag's result file exists", "m1dev", good, "pass", existing="vsp_k7_t2", pinned=False)
     case("STEP_ONCE_OTHERSET", "another set's existing result is not refused", "vspdev2", good, "pass", existing=good)
+    # ---- F1: the expected adapter sha256 is the one the TRACKED decision bound at decision time; the k7 pins are the round-6 fallback; both must agree
+    t2, DEC_OK = "vsp_k7_t2", {"vsp_k7_t2": "good"}
+    case("STEP_DECISION_OK", "m1test, a T2 adapter bound by the tracked decision (T2 has no k7 pin)", "m1test", t2, "pass", pinned=False, decision=DEC_OK)
+    case("STEP_DECISION_OK", "m1test, decision and k7 pin agree", "m1test", t2, "pass", decision=DEC_OK)
+    case("STEP_DECISION_OK", "m1test, a round-6 style adapter pinned in k7_pins only, decision lists other tags", "m1test", good, "pass", decision={"other_tag": "0" * 64})
+    case("STEP_DECISION_BAD", "m1test, the decision's sha256 differs from the adapter's", "m1test", t2, "adapter", pinned=False, decision={t2: "0" * 64})
+    case("STEP_DECISION_BAD", "m1test, the adapter bytes differ from the decision's sha256", "m1test", t2, "adapter", pinned=False, decision=DEC_OK, adapter="bad")
+    case("STEP_DECISION_BAD", "m1test, the adapter file is missing (decision present)", "m1test", t2, "adapter", pinned=False, decision=DEC_OK, adapter="absent")
+    case("STEP_DECISION_BAD", "m1test, the decision lists no sha256 for the tag and there is no pin", "m1test", t2, "adapter", pinned=False, decision={"other_tag": "0" * 64})
+    case("STEP_DECISION_BAD", "m1test, the decision's sha256 for the tag is empty and there is no pin", "m1test", t2, "adapter", pinned=False, decision={t2: ""})
+    case("STEP_DECISION_PIN", "m1test, adapter matches the decision but the k7 pin differs", "m1test", t2, "adapter", decision=DEC_OK, pin_sha="1" * 64)
+    case("STEP_DECISION_PIN", "m1test, adapter matches the k7 pin but the decision differs", "m1test", t2, "adapter", decision={t2: "0" * 64})
+    case("STEP_DECISION_UNTRACKED", "m1test, the decision file is not tracked by git (adapter matches it and the k7 pin)", "m1test", t2, "adapter", decision=DEC_OK, dec_mode="untracked")
+    case("STEP_DECISION_MODIFIED", "m1test, the decision file is modified vs HEAD (adapter matches it and the k7 pin)", "m1test", t2, "adapter", decision=DEC_OK, dec_mode="modified")
+    case("STEP_DECISION_DEV", "m1dev ignores the decision (the adapter is trained in the run)", "m1dev", t2, "pass", pinned=False, decision={t2: "0" * 64})
+    case("STEP_DECISION_BLANK", "m1test, blank tag: the base model has no adapter sha256", "m1test", "", "pass", decision=DEC_OK)
+    return F
+
+
+def prov_fail(script):
+    """F1: `ci_step.sh provenance` records the adapter's FULL sha256 as inputs.adapter_sha256 of the result provenance (and the train provenance); the existing
+    fields are unchanged; a blank tag or a missing adapter file records none. Runs the real scripts/ci_provenance.py (copied from the live tree)."""
+    F = []
+    src = ROOT / "scripts" / "ci_provenance.py"
+    for lab, tag, adapter in (("a small adapter", "vsp_k7_t2", b"adapter-weights"), ("an adapter over 64 MB (ci_provenance's own hash is capped)", "vsp_k7_t2", b"w" * (66 * 1024 * 1024)),
+                              ("a blank tag", "", None), ("a tag whose adapter file is missing", "vsp_k7_t2", None)):
+        t = K.tmpdir("k7prov_")
+        try:
+            K.put(t / "scripts/ci_step.sh", Path(script).read_text(encoding="utf-8"))
+            K.put(t / "scripts/ci_provenance.py", src.read_text(encoding="utf-8"))
+            rt, ws = t / "rt", t / "ws"
+            rt.mkdir()
+            ws.mkdir()
+            slug = "qwen3.8-27b"
+            res_rel = f"results/ci_ev_{tag or slug}_m1dev.json"
+            (t / "results").mkdir()
+            (t / res_rel).write_text(json.dumps({"per_case": []}), encoding="utf-8")
+            if adapter is not None and tag:
+                a = t / "out" / f"imp_{tag}" / "adapter_model.safetensors"
+                a.parent.mkdir(parents=True)
+                a.write_bytes(adapter)
+            plan_env = ["P_test_sets=m1dev=results/m1_dev_cases.json", f"P_adapter_tag={tag}", "P_scorer=selective", f"P_slug={slug}", "P_model=Qwen/Qwen3.8-27B",
+                        f"P_train={'true' if tag else 'false'}", "P_test=true", "P_params_b=27", "P_train_warn=", "P_bank=false", "P_items_file=results/vsp_sft_k2_items.json"]
+            (rt / "cyberdef_plan.env").write_text(chr(10).join(plan_env) + chr(10), encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if k not in ("P_adapter_tag", "P_test_sets", "RESULTS", "TRAIN_FLAGS", "DATA")}
+            env.update({"MACHINE": "spark", "CYBERDEF_REPO": str(t), "RUNNER_TEMP": str(rt), "GITHUB_WORKSPACE": str(ws), "CYBERDEF_PY": sys.executable,
+                        "GITHUB_RUN_ID": "1", "RESULTS": res_rel, "TRAIN_FLAGS": "--seed 0", "DATA": "VSP-SFT K7 T2: K2 items + pooled-rank loss"})
+            p = subprocess.run(["bash", str(t / "scripts/ci_step.sh"), "provenance"], cwd=t, env=env, capture_output=True, text=True, timeout=300)
+            pf = t / (res_rel + ".provenance.json")
+            if p.returncode or not pf.is_file():
+                F.append(("PROV_RUN", f"{lab}: ci_step.sh provenance exit {p.returncode}, provenance file present={pf.is_file()}: {(p.stdout + p.stderr).strip()[-160:]}"))
+                continue
+            rec = json.loads(pf.read_text(encoding="utf-8"))
+            inp = rec.get("inputs", {})
+            for k, want in (("adapter", tag), ("scorer", "selective"), ("flags", "--seed 0"), ("model", "Qwen/Qwen3.8-27B"), ("items", "results/vsp_sft_k2_items.json")):
+                if inp.get(k) != want:
+                    F.append(("PROV_EXISTING", f"{lab}: existing field inputs.{k} is {inp.get(k)!r}, want {want!r}"))
+            want_sha = hashlib.sha256(adapter).hexdigest() if adapter is not None and tag else None
+            if inp.get("adapter_sha256") != want_sha:
+                F.append(("PROV_ADAPTER_SHA", f"{lab}: inputs.adapter_sha256 is {inp.get('adapter_sha256')!r}, want {want_sha!r} (the full sha256 of out/imp_<tag>/adapter_model.safetensors; none when there is no adapter)"))
+            tp = t / "out" / f"imp_{tag}_provenance.json"
+            if tag and adapter is not None:
+                trec = json.loads(tp.read_text(encoding="utf-8")) if tp.is_file() else {}
+                if trec.get("inputs", {}).get("adapter_sha256") != want_sha:
+                    F.append(("PROV_ADAPTER_SHA", f"{lab}: the train provenance inputs.adapter_sha256 is {trec.get('inputs', {}).get('adapter_sha256')!r}, want {want_sha!r}"))
+        finally:
+            K.rm(t)
     return F
 
 
@@ -460,7 +633,7 @@ def main(argv=None):
     ap.add_argument("--scripts-dir", default=str(ROOT / "scripts"))
     a = ap.parse_args(argv)
     sd = Path(a.scripts_dir)
-    F = run(sd) + workflow_fail(sd.parent) + void_fail(ROOT) + pins_fail(ROOT / C.PINS_REL) + step_fail(sd / "ci_step.sh")
+    F = run(sd) + workflow_fail(sd.parent) + void_fail(ROOT) + pins_fail(ROOT / C.PINS_REL) + step_fail(sd / "ci_step.sh") + prov_fail(sd / "ci_step.sh")
     return C.report("check_k7_plan", F)
 
 

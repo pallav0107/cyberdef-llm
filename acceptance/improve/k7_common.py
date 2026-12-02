@@ -75,6 +75,7 @@ DEV_KEY, TEST_KEY, FULL_KEY = "results/m1_dev_cases.json", "results/m1_test_case
 K2_KEY, T1ITEMS_KEY, DEC6_KEY = "results/vsp_sft_k2_items.json", "results/vsp_sft_k7t_items.json", "results/k6/gate_decision.json"
 PINS_REL = "acceptance/improve/k7_pins.json"
 PREREG_REL = "acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md"
+ATTEST_REL = "results/k7/test_unread_attestation.json"   # the orchestrator commits it, with the prereg, before any round-7 run
 GATE_REL = "results/k7/gate_decision.json"
 SCREEN_S, SCREEN_HALF, SCREEN_SEED, STAGE1_MIN = 0.830, 0.780, 0.800, 0.730
 DISPLACE_Q = 100 * 0.05 / 3          # the 1.667th percentile
@@ -84,6 +85,24 @@ PAIR_RNG_GATE, CLUSTER_RNG_GATE = 7, 8
 PAIR_RNG_TGT, CLUSTER_RNG_TGT = 0, 1
 BASELINES = K6.BASELINES
 DEV_MONTHS, TEST_MONTHS = K6.DEV_MONTHS, K6.TEST_MONTHS
+
+
+def adapter_sha(tag):
+    """the fixture sha256 of a K7 challenger's adapter_model.safetensors (round-6 adapters use K6.ADAPTER_SHAS)."""
+    return sha_text("fixture adapter " + tag)
+
+
+def adapter_sha_of(tag):
+    return K6.ADAPTER_SHAS.get(tag) or adapter_sha(tag)
+
+
+def stamp_adapter_sha(entry, sha=None):
+    """add inputs.adapter_sha256 to an entry's provenance (what ci_step.sh provenance records); sha=None -> the fixture sha of its adapter."""
+    p = Path(entry["provenance"])
+    d = json.loads(p.read_text(encoding="utf-8"))
+    d["inputs"]["adapter_sha256"] = adapter_sha_of(entry["adapter"]) if sha is None else sha
+    p.write_text(json.dumps(d), encoding="utf-8")
+    return entry
 
 
 def sha_text(s):
@@ -350,6 +369,7 @@ def make_tree(root, files, extra=None, pins=None):
     for rel, src in files.items():
         put(root / rel, Path(src).read_text(encoding="utf-8") if isinstance(src, Path) else src)
     put(root / PREREG_REL, "# fixture pre-registration\n")
+    put(root / ATTEST_REL, '{"test_unread": true}\n')
     for rel, text in (extra or {}).items():
         put(root / rel, text)
     if pins is not None:
