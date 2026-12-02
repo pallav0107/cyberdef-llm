@@ -709,6 +709,8 @@ def world_checks(R, tmp, script):
         finally:
             p.write_bytes(orig)
     tamper("REFUSE_DECISION_MODIFIED", "results/k6/gate_decision.json", lambda b: b.replace(b'"GO"', b'"NO-GO"'))
+    # still GO and valid JSON, but edited after its commit: only the tracked/unmodified (git_ok) check can refuse this
+    tamper("REFUSE_DECISION_EDITED_STILL_GO", "results/k6/gate_decision.json", lambda b: b + b"\n")
     tamper("REFUSE_DEV_SHA", K.DEV_KEY, lambda b: b + b" ")
     tamper("REFUSE_K2_SHA", "results/vsp_sft_k2_items.json", lambda b: b + b" ")
     tamper("REFUSE_K4B_ITEMS_SHA", "results/vsp_sft_k4b_items.json", lambda b: b + b" ")
