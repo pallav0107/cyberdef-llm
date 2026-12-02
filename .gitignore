@@ -42,3 +42,6 @@ results/vsp_sft_k5d_items.json
 results/vsp_sft_items.json
 results/m1_dev_cases.json
 results/m1_test_cases.json
+
+# round 7 K7 T1: untracked data file (sha256 pinned in acceptance/improve/k7_pins.json)
+results/vsp_sft_k7t_items.json
