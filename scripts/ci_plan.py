@@ -58,14 +58,18 @@ D3_TAGS = (D3_TAG, K5D_D3_TAG)
 # and only the carrier named by the committed K7 gate decision (results/k7/gate_decision.json) is scored on test, once (scripts/imp_k7_gate.py)
 M1_DEV7_SET = "M1 dev R2026-01..08 (round 7; listed K7 challengers, once each)"
 M1_TEST7_SET = "M1 test R2026-09..10 (round 7; carrier of the committed K7 decision, read once)"
-K7_T1_DATA = "VSP-SFT K7 T1: K2 final + pre-2026 CVE fix pairs"
-K7_T2_DATA = "VSP-SFT K7 T2: T1 items + pooled-rank loss"
-K7_ITEMS = "results/vsp_sft_k7t_items.json"   # built by scripts/imp_build_k7_items.py (K2 items + pre-2026 CVE fix pairs)
+# T1 is VOID: the pre-registered rule "If fewer than 300 pairs survive, T1 is void and T2 trains on the K2 items" fired on a data count
+# (64 pairs, results/vsp_sft_k7t_void.json, committed as the evidence record; no model score was involved). The rule is hard-coded here
+# rather than read from that file: a plan that reads it would fail OPEN (a missing or edited file would re-enable T1 or change T2's data).
+K7_T1_DATA = "VSP-SFT K7 T1: K2 final + pre-2026 CVE fix pairs"   # no longer offered; kept only so a stale dispatch is refused with the void message
+K7_T1_TAG = "vsp_k7_t1"   # prefix of the three T1 tags (vsp_k7_t1, _s1, _s2) and of any near miss
+K7_T1_VOID = "plan: T1 is void (results/vsp_sft_k7t_void.json, 64 < 300 pairs)"
+K7_T2_DATA = "VSP-SFT K7 T2: T1 items + pooled-rank loss"   # label kept for the dispatch menu; the items are the K2 items (T1 is void)
+K7_ITEMS = "results/vsp_sft_k2_items.json"   # T2 trains on the K2 items (the F2 recipe's items) plus the pooled-rank loss: one variable
 K7_GATE_DECISION = "results/k7/gate_decision.json"
 K7_STAGE1 = "results/k7/stage1_%s.json"   # written by scripts/imp_k7_gate.py --stage1 T1|T2; seeds 1 and 2 need decision CONTINUE
-K7_FAMILY = {"vsp_k7_t1": ("T1", 0), "vsp_k7_t1_s1": ("T1", 1), "vsp_k7_t1_s2": ("T1", 2),
-             "vsp_k7_t2": ("T2", 0), "vsp_k7_t2_s1": ("T2", 1), "vsp_k7_t2_s2": ("T2", 2)}   # tag -> (challenger, --seed)
-K7_DATA_OF = {"T1": K7_T1_DATA, "T2": K7_T2_DATA}
+K7_FAMILY = {"vsp_k7_t2": ("T2", 0), "vsp_k7_t2_s1": ("T2", 1), "vsp_k7_t2_s2": ("T2", 2)}   # tag -> (challenger, --seed); T1 is void
+K7_DATA_OF = {"T2": K7_T2_DATA}
 D3_DATAS = (VSP_D3_DATA, K5D_D3_DATA)
 VSP_PROBE_SET = "VSP linux held-out probe (base or pilot adapters only; descriptive)"
 TEST_SETS = {   # choice -> set keys. PREREG is completed per arm in plan() (the queue jobs P60/P61/P86 evaluate exactly these)
@@ -126,8 +130,7 @@ DATA = {
     "VSP-SFT K2 final: + linux V-longer pairs": ("results/vsp_sft_k2_items.json", PAIR_BAL),
     "VSP-SFT K4 final: domain-crossed low-replay sampler": ("results/vsp_sft_k4_items.json", PAIR_DOM),
     "VSP-SFT K4b final: K4 final + diff-site target": ("results/vsp_sft_k4b_items.json", PAIR_DOM),
-    K7_T1_DATA: (K7_ITEMS, PAIR_BAL),   # round 7: exactly the F2 recipe on the K2 items plus pre-2026 CVE fix pairs
-    K7_T2_DATA: (K7_ITEMS, PAIR_BAL + " --pool-loss 1 --pool-bank 64"),   # round 7: T1 plus the pooled-rank loss (one variable)
+    K7_T2_DATA: (K7_ITEMS, PAIR_BAL + " --pool-loss 1 --pool-bank 64"),   # round 7: the F2 recipe on the K2 items plus the pooled-rank loss (one variable)
    # attempt 5 (dev2 gate winner K4b)
 }
 ARM7_GATE_MIN = 200    # pre-registered: arm 7 needs >= 200 X_strict traces in the build it trains on
@@ -214,6 +217,8 @@ def plan(env) -> dict:
     tag = env.get("TAG", "").strip()
     if tag and not re.fullmatch(r"[A-Za-z0-9._-]+", tag):
         raise SystemExit(f"plan: tag '{tag}' may only contain letters, digits, '.', '_' and '-'")
+    if tag.startswith(K7_T1_TAG) or env.get("DATA", "").strip() == K7_T1_DATA:   # T1 is void: refused on every set, every machine, every step
+        raise SystemExit(K7_T1_VOID)
     scorer = "zeroshot" if env.get("SCORER", "").startswith("zero") else "selective"
     train, test = MODEL_STEPS.get(steps, (False, False))
     train, test = train and bool(model), test and bool(model)

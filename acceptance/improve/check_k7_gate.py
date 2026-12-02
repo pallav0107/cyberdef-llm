@@ -141,7 +141,7 @@ def pins_fail(path):
 class World:
     """a synthetic dev set, its round-6 style arms (base, INC, E9) and a temp git repo holding a copy of the gate."""
 
-    def __init__(self, lab, name, sizes=None, seed=5, len_t=0.52, base_t=0.55, inc_t=(0.71, 0.70, 0.69), e9_t=0.74):
+    def __init__(self, lab, name, sizes=None, seed=5, len_t=0.52, base_t=0.55, inc_t=(0.71, 0.70, 0.69), e9_t=0.74, void=False):
         self.lab, self.name = lab, name
         self.dir = lab.dir(name)
         self.cases = C.make_set(sizes or C.SIZES_STD, seed, C.DEV_MONTHS, len_t=len_t)
@@ -158,7 +158,10 @@ class World:
         files = {"scripts/imp_k7_gate.py": lab.gate}
         if lab.ens is not None:
             files["scripts/imp_k7_ensemble.py"] = lab.ens
-        C.make_tree(self.tree, files, extra={"results/k6/gate_decision.json": self.dec6})
+        extra = {"results/k6/gate_decision.json": self.dec6}
+        if void:   # the committed evidence record that T1 is void (fewer than 300 pairs survived): the gate must then refuse every T1 arm
+            extra["results/vsp_sft_k7t_void.json"] = json.dumps({"void": True, "added_pairs": 64})
+        C.make_tree(self.tree, files, extra=extra)
         self.set_base(K.model_scores(self.cases, base_t, 1))
         self.inc_ps = [seed_vec(self.cases, t, 40 + i) for i, t in enumerate(inc_t)]
         self.inc = [self.entry(tag, p, "k6") for tag, p in zip(C.INC, self.inc_ps)]
@@ -741,6 +744,34 @@ def suite(gate, scripts, only=None):
             fail("REFUSE_PREREG", f"after tracking it again the same manifest is refused (exit {rc}): {se.strip()[-100:]}")
     guard("REFUSE_PREREG", "untracked pre-registration", untracked_prereg)
     refuse_case("REFUSE_EXISTING_OUT", "an existing --out is refused and left untouched", W, precreate="KEEP")
+    # ---------------------------------------------------------- T1 void (the pre-registered void rule, applied 2026-12-03)
+    # CURRENT_PLAN.md: "If fewer than 300 pairs survive, T1 is void". With results/vsp_sft_k7t_void.json COMMITTED, no T1 arm and no T1 stage-1 file is accepted;
+    # the evidence is read from HEAD, so deleting or editing the working copy changes nothing. T2 still works.
+    def t1_void():
+        wv = lab.world("void", void=True)
+        pv = K.model_scores(wv.cases, 0.80, 7)
+
+        def refused_void(desc, m, args=None):
+            rc, so, se, dec, out = wv.run(m, args=args)
+            if rc != 2 or out.is_file() or "Traceback" in se or "void" not in se.lower():
+                fail("REFUSE_T1_VOID", f"{desc}: exit {rc} (want 2 with 'void' in the message), output written={out.is_file()}, stderr {se.strip()[-120:]!r}")
+
+        def stage1_m(T):
+            return {"dev_cases": str(wv.dev_path), "pre_registration": str(wv.tree / C.PREREG_REL), "seed0": wv.chal(T, [pv])[0]}
+        refused_void("a T1 arm with the void file committed", wv.manifest(T1=wv.chal("T1", fam_overall(wv, 0.86, seed0=11))))
+        refused_void("a T1 arm next to a T2 arm", wv.manifest(T1=wv.chal("T1", fam_overall(wv, 0.86, seed0=11)), T2=wv.chal("T2", fam_overall(wv, 0.84, seed0=51))))
+        refused_void("--stage1 T1", stage1_m("T1"), ["--stage1", "T1"])
+        decide_case("T1_VOID_T2_OK", "T2 alone still decides when the void file is committed", wv, T2=lo(wv, 0.86), expect=("T2", "SCREEN-80"))
+        rc, so, se, dec, out = wv.run(stage1_m("T2"), args=["--stage1", "T2"])
+        if rc != 0 or not isinstance(dec, dict) or dec.get("decision") != "CONTINUE":
+            fail("T1_VOID_T2_OK", f"--stage1 T2 with the void file committed: exit {rc}, decision {dec!r} ({se.strip()[-100:]})")
+        vf = wv.tree / "results/vsp_sft_k7t_void.json"
+        vf.write_text(json.dumps({"void": False, "added_pairs": 400}), encoding="utf-8")   # edited in the working tree only: HEAD still says void
+        refused_void("a T1 arm after the working copy of the void file was edited to void:false", wv.manifest(T1=wv.chal("T1", fam_overall(wv, 0.86, seed0=11))))
+        vf.unlink()
+        refused_void("a T1 arm after the working copy of the void file was deleted", wv.manifest(T1=wv.chal("T1", fam_overall(wv, 0.86, seed0=11))))
+        refused_void("--stage1 T1 after the working copy was deleted", stage1_m("T1"), ["--stage1", "T1"])
+    guard("REFUSE_T1_VOID", "T1 void", t1_void)
     # ---------------------------------------------------------- the incumbent check
     guard("INCUMBENT_CHECK", "fixture incumbent check", lambda: incumbent_fixture(lab, fail))
     guard("INCUMBENT_REAL", "real incumbent check", lambda: incumbent_real(gate, fail))

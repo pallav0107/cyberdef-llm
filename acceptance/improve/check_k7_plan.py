@@ -7,11 +7,16 @@ ci_plan.py (with ci_route.py) is copied into a temp GIT repo and run as a subpro
 results/k7/stage1_<T>.json (and their tracked / clean state) are whatever this checker puts there; the live tree is never written. ci_step.sh is
 run in a temp repo up to its first refusal, never past it into a model.
 
+AMENDMENT (round 7, 2026-12-03): this checker changed C12 to apply a rule FIXED IN ADVANCE, not to make a run pass. CURRENT_PLAN.md says "If fewer than 300
+pairs survive, T1 is void and T2 trains on the K2 items"; the T1 builder kept 64 pairs (results/vsp_sft_k7t_void.json, committed), a data count with no model score
+involved. So: T2's DATA choice names results/vsp_sft_k2_items.json (was results/vsp_sft_k7t_items.json), and every T1 tag (vsp_k7_t1*) or the T1 data choice is
+refused with "plan: T1 is void (results/vsp_sft_k7t_void.json, 64 < 300 pairs)". Nothing else was loosened; the T1-allowing cases became T2 cases or refusals.
+
 THE PLAN CONTRACT (this checker is the spec; literals are the plan's section 5):
   sets      "M1 dev R2026-01..08 (round 7; listed K7 challengers, once each)" -> ["m1dev"];
             "M1 test R2026-09..10 (round 7; carrier of the committed K7 decision, read once)" -> ["m1test"]  (SET_FILES unchanged)
-  data      "VSP-SFT K7 T1: K2 final + pre-2026 CVE fix pairs" -> (results/vsp_sft_k7t_items.json, PAIR_BAL, exactly the F2 recipe flags);
-            "VSP-SFT K7 T2: T1 items + pooled-rank loss"       -> (results/vsp_sft_k7t_items.json, PAIR_BAL + --pool-loss 1 --pool-bank 64)
+  data      AMENDED 2026-12-03 (T1 void; see AMENDMENT below). "VSP-SFT K7 T2: T1 items + pooled-rank loss" -> (results/vsp_sft_k2_items.json,
+            PAIR_BAL + --pool-loss 1 --pool-bank 64). The T1 choice is no longer offered and a T1 tag or the T1 choice is refused on every set.
   closed    the round-6 M1 choices ("... (round 6; base + 9 listed finals)" and "... (round 6; only after the committed dev GO)") are refused with
             "plan: the round-6 M1 choices are closed in round 7" whatever the tag and whatever any decision file says; the full M1 set stays refused.
   M1 test   round-7 m1test, "test only", only with results/k7/gate_decision.json present, valid JSON with a "carrier_adapters" list, tracked by git and
@@ -69,7 +74,9 @@ M_TAG = "is not a carrier adapter of the K7 decision"
 M_STAGE = "plan: a K7 stage-2 tag needs results/k7/stage1_"
 GATE_REL = C.GATE_REL
 T1, T2 = C.CHALLENGERS["T1"], C.CHALLENGERS["T2"]
-ITEMS = "results/vsp_sft_k7t_items.json"
+ITEMS = "results/vsp_sft_k2_items.json"   # AMENDED (T1 void): was results/vsp_sft_k7t_items.json; plan sentence "If fewer than 300 pairs survive, T1 is void and T2 trains on the K2 items"
+VOID_REL = "results/vsp_sft_k7t_void.json"   # the committed evidence record (64 pairs < 300)
+M_VOID = "plan: T1 is void (results/vsp_sft_k7t_void.json, 64 < 300 pairs)"
 DUMP = ("import json,sys; sys.path.insert(0,'scripts'); import ci_plan as c; "
         "print(json.dumps({'TEST_SETS': c.TEST_SETS, 'SET_FILES': c.SET_FILES, 'DATA': {k: list(v) for k, v in c.DATA.items()}, 'PAIR_BAL': c.PAIR_BAL}))")
 
@@ -141,7 +148,7 @@ def run(scripts_dir):
         d = json.loads(p.stdout)
     finally:
         K.rm(base)
-    for lit in (M_CLOSED, M_NEEDS, M_TAG, M_STAGE, ITEMS):
+    for lit in (M_CLOSED, M_NEEDS, M_TAG, M_STAGE, ITEMS, M_VOID):
         if lit not in text:
             fail("CONST", f"the literal {lit!r} does not occur in ci_plan.py")
     for ts, keys in ((DEV7, ["m1dev"]), (TEST7, ["m1test"])):
@@ -151,7 +158,9 @@ def run(scripts_dir):
         if d["SET_FILES"].get(k) != f:
             fail("CONST", f"SET_FILES[{k!r}] is {d['SET_FILES'].get(k)!r}, want {f!r}")
     pb = d["PAIR_BAL"].split()
-    for nm, want in ((D_T1, pb), (D_T2, pb + ["--pool-loss", "1", "--pool-bank", "64"])):
+    if D_T1 in d["DATA"]:
+        fail("DATA", f"DATA still offers {D_T1!r}: T1 is void")
+    for nm, want in ((D_T2, pb + ["--pool-loss", "1", "--pool-bank", "64"]),):   # AMENDED: the T1 row is gone (T1 void)
         v = d["DATA"].get(nm)
         if v is None:
             fail("DATA", f"DATA has no choice {nm!r}")
@@ -188,7 +197,7 @@ def run(scripts_dir):
          **test("vsp_sft_r2", TEST6))
     for tag in ("", "vsp_sft_r2", "vsp_final_k4b_s1"):
         case(f"CLOSED_DEV6: tag {tag or 'base'}", False, needle=M_CLOSED, **test(tag, DEV6))
-    case("CLOSED_DEV6: a K7 tag on the round-6 dev choice", False, **both("vsp_k7_t1", D_T1, ts=DEV6))
+    case("CLOSED_DEV6: a K7 tag on the round-6 dev choice", False, **both("vsp_k7_t2", D_T2, ts=DEV6))
     case("REFUSE_M1FULL: the base model on the full M1 set", False, **test("", M1_SET))
     case("REFUSE_M1FULL: a listed adapter on the full M1 set", False, **test("vsp_sft_r2", M1_SET))
     # ---- C7: round-7 m1test needs the committed K7 decision
@@ -204,32 +213,32 @@ def run(scripts_dir):
     case("ALLOW_M1TEST: INC decision, the base model", True, dec("INC"), must=test_m, **test("", TEST7))
     for tag in C.INC:
         case(f"ALLOW_M1TEST: INC decision, tag {tag}", True, dec("INC"), must=test_m, **test(tag, TEST7))
-    for tag in T1:
-        case(f"ALLOW_M1TEST: T1 decision, tag {tag}", True, dec("T1"), must=test_m, **test(tag, TEST7))
+    for tag in T2:   # AMENDED (T1 void): the T1 tags are refused (T1_VOID cases below), the T2 tags are the carriers
+        case(f"ALLOW_M1TEST: T2 decision, tag {tag}", True, dec("T2"), must=test_m, **test(tag, TEST7))
     case("ALLOW_M1TEST: T2 decision, the base model", True, dec("T2"), must=test_m, **test("", TEST7))
     for tag in (C.ALL9[0], C.ALL9[4], C.ALL9[8]):
         case(f"ALLOW_M1TEST: E9 decision, tag {tag}", True, dec("E9"), must=test_m, **test(tag, TEST7))
     case("ALLOW_M1TEST: selective scorer named explicitly", True, dec("INC"), must=test_m, **test("vsp_sft_r2", TEST7, SCORER="selective"))
     for lab, d_, tag in (("INC decision, tag of F1", dec("INC"), "vsp_sft_r1"), ("INC decision, tag of F3", dec("INC"), "vsp_final_k4b"),
-                         ("T1 decision, tag of T2", dec("T1"), "vsp_k7_t2"), ("T1 decision, a near miss", dec("T1"), "vsp_k7_t1_s3"),
-                         ("T1 decision, a round-6 adapter", dec("T1"), "vsp_sft_r2"), ("E9 decision, the K7 challenger", dec("E9"), "vsp_k7_t1"),
+                         ("T2 decision, a near miss", dec("T2"), "vsp_k7_t2_s3"),
+                         ("T2 decision, a round-6 adapter", dec("T2"), "vsp_sft_r2"), ("E9 decision, the K7 challenger", dec("E9"), "vsp_k7_t2"),
                          ("INC decision, a pilot tag", dec("INC"), "vsp_pilot_k4b_x"), ("INC decision, a near miss", dec("INC"), "vsp_sft_r2_s1_x")):
         case(f"M1TEST_TAG: {lab}", False, d_, needle=M_TAG, **test(tag, TEST7))
     case("REFUSE_K4B_S2: m1test, decision that lists vsp_final_k4b_s2", False, dec("E9", adapters=C.ALL9[:6] + ["vsp_final_k4b", "vsp_final_k4b_s1", C.REFUSED_ADAPTER]),
          **test(C.REFUSED_ADAPTER, TEST7))
-    case("REFUSE_TRAIN: train + test naming the round-7 m1test (a carrier tag)", False, dec("T1"), **both("vsp_k7_t1", D_T1, 0, ts=TEST7))
-    case("REFUSE_TRAIN: train only naming the round-7 m1test", False, dec("T1"), STEPS="train only", TAG="vsp_k7_t1", DATA=D_T1, TEST_SET=TEST7)
+    case("REFUSE_TRAIN: train + test naming the round-7 m1test (a carrier tag)", False, dec("T2"), **both("vsp_k7_t2", D_T2, 0, ts=TEST7))
+    case("REFUSE_TRAIN: train only naming the round-7 m1test", False, dec("T2"), STEPS="train only", TAG="vsp_k7_t2", DATA=D_T2, TEST_SET=TEST7)
     other = "Qwen/Qwen3.8-14B"
     case("REFUSE_R1_MODEL: m1test (decision), the base model with another model", False, dec("INC"), **test("", TEST7, MODEL=other))
     case("REFUSE_R1_MODEL: m1test (decision) with no model", False, dec("INC"), **test("", TEST7, MODEL=""))
     case("REFUSE_R1_SCORER: m1test (decision), a carrier tag scored zero-shot", False, dec("INC"), **test("vsp_sft_r2", TEST7, SCORER="zero-shot"))
     # ---- C8 / C9: round-7 m1dev
-    for tag, data, seed in (("vsp_k7_t1", D_T1, None), ("vsp_k7_t1", D_T1, 0), ("vsp_k7_t2", D_T2, None), ("vsp_k7_t2", D_T2, 0)):
+    for tag, data, seed in (("vsp_k7_t2", D_T2, None), ("vsp_k7_t2", D_T2, 0)):   # AMENDED (T1 void): the T1 rows moved to T1_VOID
         case(f"ALLOW_DEV7: {tag}, --seed {seed}", True, must=dev_m, **both(tag, data, seed))
-    case("ALLOW_DEV7: the plan names the T1 items file", True, must=f"items_file={ITEMS}", **both("vsp_k7_t1", D_T1, 0))
+    case("ALLOW_DEV7: the T2 plan names the K2 items file", True, must=f"items_file={ITEMS}", **both("vsp_k7_t2", D_T2, 0))   # AMENDED: was the T1 items file
     case("ALLOW_DEV7: the T2 plan carries the pooled-rank flags", True, must="--pool-loss 1 --pool-bank 64", **both("vsp_k7_t2", D_T2, 0))
-    case("ALLOW_DEV7: the T1 plan carries no pooled-rank flag", True, must="data_flags=--val-per-class", **both("vsp_k7_t1", D_T1, 0))
-    for T, tags, data in (("T1", T1, D_T1), ("T2", T2, D_T2)):
+    case("ALLOW_DEV7: the T2 plan carries the F2 recipe flags", True, must="data_flags=--val-per-class 5 --pair-batches --pair-loss 1 --pair-sampler balanced", **both("vsp_k7_t2", D_T2, 0))
+    for T, tags, data in (("T2", T2, D_T2),):
         for k in (1, 2):
             tag = tags[k]
             case(f"ALLOW_DEV7_STAGE2: {tag} with a committed CONTINUE", True, stage1={T: CONT}, must=dev_m, **both(tag, data, k))
@@ -238,38 +247,45 @@ def run(scripts_dir):
             case(f"REFUSE_STAGE2: {tag}, CONTINUE untracked", False, stage1={T: CONT}, mode="untracked", needle=M_STAGE, **both(tag, data, k))
             case(f"REFUSE_STAGE2: {tag}, CONTINUE modified vs HEAD", False, stage1={T: CONT}, mode="modified", needle=M_STAGE, **both(tag, data, k))
             case(f"REFUSE_STAGE2: {tag}, malformed stage-1 file", False, stage1={T: "{no"}, needle=M_STAGE, **both(tag, data, k))
-        other_T = "T2" if T == "T1" else "T1"
-        case(f"REFUSE_STAGE2: {tags[1]} with only the OTHER challenger's CONTINUE", False, stage1={other_T: CONT}, needle=M_STAGE, **both(tags[1], data, 1))
-    case("REFUSE_SEED: tag vsp_k7_t1 with --seed 1", False, **both("vsp_k7_t1", D_T1, 1))
-    case("REFUSE_SEED: tag vsp_k7_t1_s1 with --seed 2", False, stage1={"T1": CONT}, **both("vsp_k7_t1_s1", D_T1, 2))
-    case("REFUSE_SEED: tag vsp_k7_t1_s1 with --seed 0", False, stage1={"T1": CONT}, **both("vsp_k7_t1_s1", D_T1, 0))
-    case("REFUSE_SEED: tag vsp_k7_t1_s2 with no --seed", False, stage1={"T1": CONT}, **both("vsp_k7_t1_s2", D_T1))
+        case(f"REFUSE_STAGE2: {tags[1]} with only a T1 CONTINUE (T1 is void; it names no stage of T2)", False, stage1={"T1": CONT}, needle=M_STAGE, **both(tags[1], data, 1))
+    case("REFUSE_SEED: tag vsp_k7_t2 with --seed 1", False, **both("vsp_k7_t2", D_T2, 1))
     case("REFUSE_SEED: tag vsp_k7_t2_s1 with --seed 2", False, stage1={"T2": CONT}, **both("vsp_k7_t2_s1", D_T2, 2))
-    case("REFUSE_DATA: a T1 tag with the T2 data choice", False, **both("vsp_k7_t1", D_T2, 0))
-    case("REFUSE_DATA: a T2 tag with the T1 data choice", False, **both("vsp_k7_t2", D_T1, 0))
-    case("REFUSE_DATA: a T1 tag with the K2 final data", False, **both("vsp_k7_t1", K2_FINAL, 0))
-    case("REFUSE_DATA: K7 data with a round-6 tag", False, **both("vsp_final_k7", D_T1, 0))
-    case("REFUSE_DATA: K7 T1 data with a tag outside vsp_k7_*", False, **both("vsp_sft_r2", D_T1, 0))
-    case("REFUSE_DEV_TAG: tag vsp_k7_t3", False, **both("vsp_k7_t3", D_T1, 0))
-    case("REFUSE_DEV_TAG: tag vsp_k7_t1_s3", False, stage1={"T1": CONT}, **both("vsp_k7_t1_s3", D_T1, 3))
-    case("REFUSE_DEV_TAG: tag vsp_k7_x", False, **both("vsp_k7_x", D_T1, 0))
-    case("REFUSE_DEV_TAG: a near miss vsp_k7_t1x", False, **both("vsp_k7_t1x", D_T1, 0))
-    case("REFUSE_DEV_TAG: the base model on round-7 m1dev (train + test)", False, STEPS="train + test", TAG="", DATA=D_T1, TEST_SET=DEV7)
+    case("REFUSE_SEED: tag vsp_k7_t2_s1 with --seed 0", False, stage1={"T2": CONT}, **both("vsp_k7_t2_s1", D_T2, 0))
+    case("REFUSE_SEED: tag vsp_k7_t2_s2 with no --seed", False, stage1={"T2": CONT}, **both("vsp_k7_t2_s2", D_T2))
+    case("REFUSE_DATA: a T2 tag with the K2 final data", False, **both("vsp_k7_t2", K2_FINAL, 0))
+    case("REFUSE_DATA: K7 data with a round-6 tag", False, **both("vsp_final_k7", D_T2, 0))
+    case("REFUSE_DATA: K7 T2 data with a tag outside vsp_k7_*", False, **both("vsp_sft_r2", D_T2, 0))
+    case("REFUSE_DEV_TAG: tag vsp_k7_t3", False, **both("vsp_k7_t3", D_T2, 0))
+    case("REFUSE_DEV_TAG: tag vsp_k7_t2_s3", False, stage1={"T2": CONT}, **both("vsp_k7_t2_s3", D_T2, 3))
+    case("REFUSE_DEV_TAG: tag vsp_k7_x", False, **both("vsp_k7_x", D_T2, 0))
+    case("REFUSE_DEV_TAG: a near miss vsp_k7_t2x", False, **both("vsp_k7_t2x", D_T2, 0))
+    case("REFUSE_DEV_TAG: the base model on round-7 m1dev (train + test)", False, STEPS="train + test", TAG="", DATA=D_T2, TEST_SET=DEV7)
+    # ---- T1_VOID (AMENDMENT): every T1 tag and the T1 data choice is refused on every set, with the void message
+    for tag in T1 + ["vsp_k7_t1x"]:
+        for lab, kw in (("m1dev train + test", both(tag, D_T1, 0)), ("m1dev train + test, T2 data", both(tag, D_T2, 0)),
+                        ("m1dev test only", test(tag, DEV7)), ("m1test test only", test(tag, TEST7)), ("train only, no set", dict(STEPS="train only", TAG=tag, DATA=D_T1)),
+                        ("VSP-T test only", test(tag, VSPT_SET)), ("PrimeVul test only", test(tag, PRE_SET))):
+            case(f"T1_VOID: tag {tag}, {lab}", False, needle=M_VOID, **kw)
+        case(f"T1_VOID: tag {tag} with a committed CONTINUE and a T1 carrier decision", False, dec("T1"), stage1={"T1": CONT}, needle=M_VOID, **both(tag, D_T1, 0, ts=TEST7))
+    case("T1_VOID: the T1 data choice with a T2 tag", False, needle=M_VOID, **both("vsp_k7_t2", D_T1, 0))
+    case("T1_VOID: the T1 data choice with a round-6 tag", False, needle=M_VOID, **both("vsp_sft_r2", D_T1, 0))
+    case("T1_VOID: the T1 data choice with a blank tag, train only", False, needle=M_VOID, STEPS="train only", TAG="", DATA=D_T1)
+    case("T1_VOID: the T1 data choice, test only", False, needle=M_VOID, **test("", DEV7, DATA=D_T1))
     case("REFUSE_DEV_TAG: the base model on round-7 m1dev (test only)", False, **test("", DEV7))
     for tag in ("vsp_sft_r2", "vsp_final_k4b", "vsp_sft_r1_s2", C.REFUSED_ADAPTER):
         case(f"REFUSE_DEV_TAG: round-6 tag {tag} on round-7 m1dev (test only)", False, **test(tag, DEV7))
     case("REFUSE_TESTONLY: a K7 tag scored test only on round-7 m1dev (right data, right seed)", False,
-         STEPS="test only", TAG="vsp_k7_t1", DATA=D_T1, TEST_SET=DEV7, TRAIN_FLAGS="--seed 0")
-    case("REFUSE_MODEL: round-7 m1dev with another model", False, **both("vsp_k7_t1", D_T1, 0, MODEL=other))
-    case("REFUSE_SCORER: round-7 m1dev scored zero-shot", False, **both("vsp_k7_t1", D_T1, 0, SCORER="zero-shot"))
+         STEPS="test only", TAG="vsp_k7_t2", DATA=D_T2, TEST_SET=DEV7, TRAIN_FLAGS="--seed 0")
+    case("REFUSE_MODEL: round-7 m1dev with another model", False, **both("vsp_k7_t2", D_T2, 0, MODEL=other))
+    case("REFUSE_SCORER: round-7 m1dev scored zero-shot", False, **both("vsp_k7_t2", D_T2, 0, SCORER="zero-shot"))
     # ---- vsp_k7_* tags and K7 data are refused everywhere else
     for lab, ts in (("VSP-T", VSPT_SET), ("dev2", DEV2_SET), ("dev3", DEV3_SET), ("the linux probe", PROBE_SET), ("PrimeVul length-matched", PRE_SET),
                     ("the full M1 set", M1_SET), ("the round-6 m1test choice", TEST6)):
-        case(f"REFUSE_K7_ELSEWHERE: vsp_k7_t1 tested on {lab} (test only)", False, dec("T1"), **test("vsp_k7_t1", ts))
-        case(f"REFUSE_K7_ELSEWHERE: vsp_k7_t1 trained and tested on {lab}", False, dec("T1"), **both("vsp_k7_t1", D_T1, 0, ts=ts))
+        case(f"REFUSE_K7_ELSEWHERE: vsp_k7_t2 tested on {lab} (test only)", False, dec("T2"), **test("vsp_k7_t2", ts))
+        case(f"REFUSE_K7_ELSEWHERE: vsp_k7_t2 trained and tested on {lab}", False, dec("T2"), **both("vsp_k7_t2", D_T2, 0, ts=ts))
     case("REFUSE_K7_ELSEWHERE: K7 T2 data trained and scored on VSP-T", False, **both("vsp_k7_t2", D_T2, 0, ts=VSPT_SET))
-    case("REFUSE_K7_ELSEWHERE: vsp_k7_t1 with another data choice on a non-M1 set (train only)", False, STEPS="train only", TAG="vsp_k7_t1", DATA=K2_FINAL)
-    case("REFUSE_K7_ELSEWHERE: K7 data trained for a non-K7 tag, train only", False, STEPS="train only", TAG="vsp_sft_x", DATA=D_T1)
+    case("REFUSE_K7_ELSEWHERE: vsp_k7_t2 with another data choice on a non-M1 set (train only)", False, STEPS="train only", TAG="vsp_k7_t2", DATA=K2_FINAL)
+    case("REFUSE_K7_ELSEWHERE: K7 data trained for a non-K7 tag, train only", False, STEPS="train only", TAG="vsp_sft_x", DATA=D_T2)
     # ---- unchanged behaviour
     case("UNCHANGED_PILOT_VSPT: a K4b pilot tag on VSP-T", False, **test("vsp_pilot_k4b_x", VSPT_SET))
     case("UNCHANGED_FINAL_DEV2: a final tag on dev2", False, **test("vsp_final_k4b_x", DEV2_SET))
@@ -290,7 +306,22 @@ def workflow_fail(root):
     if not p.is_file():
         return [("WORKFLOW", f"{p} does not exist")]
     t = p.read_text(encoding="utf-8")
-    return [("WORKFLOW", f"spark.yml does not offer {lit!r} verbatim") for lit in (DEV7, TEST7, D_T1, D_T2) if lit not in t]
+    return ([("WORKFLOW", f"spark.yml does not offer {lit!r} verbatim") for lit in (DEV7, TEST7, D_T2) if lit not in t]
+            + ([("WORKFLOW", f"spark.yml still offers the void T1 choice {D_T1!r}")] if D_T1 in t else []))   # AMENDED (T1 void)
+
+
+def void_fail(root):
+    """the evidence record of the void rule: results/vsp_sft_k7t_void.json is committed at HEAD with void true."""
+    p = subprocess.run(["git", "-C", str(root), "show", f"HEAD:{VOID_REL}"], capture_output=True, text=True)
+    if p.returncode:
+        return [("VOID_FILE", f"{VOID_REL} is not committed at HEAD ({p.stderr.strip()[-100:]})")]
+    try:
+        v = json.loads(p.stdout)
+    except ValueError:
+        return [("VOID_FILE", f"{VOID_REL} at HEAD is not JSON")]
+    if not (isinstance(v, dict) and v.get("void") is True and isinstance(v.get("added_pairs"), int) and v["added_pairs"] < 300):
+        return [("VOID_FILE", f"{VOID_REL} at HEAD is not {{void: true, added_pairs < 300}}: {v!r}")]
+    return []
 
 
 # ------------------------------------------------------------------ k7_pins.json
@@ -417,7 +448,7 @@ def main(argv=None):
     ap.add_argument("--scripts-dir", default=str(ROOT / "scripts"))
     a = ap.parse_args(argv)
     sd = Path(a.scripts_dir)
-    F = run(sd) + workflow_fail(sd.parent) + pins_fail(ROOT / C.PINS_REL) + step_fail(sd / "ci_step.sh")
+    F = run(sd) + workflow_fail(sd.parent) + void_fail(ROOT) + pins_fail(ROOT / C.PINS_REL) + step_fail(sd / "ci_step.sh")
     return C.report("check_k7_plan", F)
 
 

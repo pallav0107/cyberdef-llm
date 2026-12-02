@@ -47,7 +47,6 @@ on:
           - "VSP-SFT K4 final: domain-crossed low-replay sampler"
           - "VSP-SFT K4b final: K4 final + diff-site target"
           - "VSP-SFT K5d final: final items + PrimeVul external"
-          - "VSP-SFT K7 T1: K2 final + pre-2026 CVE fix pairs"
           - "VSP-SFT K7 T2: T1 items + pooled-rank loss"
         default: "answer-only, length-matched PrimeVul"
       train_flags:

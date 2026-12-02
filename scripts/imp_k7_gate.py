@@ -68,6 +68,7 @@ FORBIDDEN_SHA_PREFIX = "543c4346"   # results/vsp_t_cases.json (VSP-T), identifi
 FORBIDDEN_NAME = re.compile(r"vsp_?t|m1_test|m1_cases", re.I)
 FORBIDDEN_FILES = ("results/m1_cases.json", "results/m1_test_cases.json", "results/vsp_dev2_cases.json", "results/vsp_dev3_cases.json")
 ARM_KEYS = {"base", "INC", "E9", "T1", "T2"}
+VOID_REL = "results/vsp_sft_k7t_void.json"   # committed evidence that T1 is void (fewer than 300 pairs survived): then no T1 arm is accepted
 
 
 class Refused(Exception):
@@ -337,9 +338,26 @@ def arm_adapters(carrier):
     return {"INC": INC, "E9": E9_ADAPTERS, "T1": CHALLENGERS["T1"], "T2": CHALLENGERS["T2"]}[carrier]
 
 
-def check_arms(arms):
+def t1_void_problem(root):
+    """a refusal message when results/vsp_sft_k7t_void.json is COMMITTED (read from HEAD, so deleting or editing the working copy changes nothing)
+    with void true; None otherwise."""
+    p = subprocess.run(["git", "-C", str(root), "show", f"HEAD:{VOID_REL}"], capture_output=True, text=True)
+    if p.returncode != 0:
+        return None
+    try:
+        v = json.loads(p.stdout)
+    except ValueError:
+        return None
+    if not (isinstance(v, dict) and v.get("void") is True):
+        return None
+    return f"T1 is void ({VOID_REL}, {v.get('added_pairs')} < 300 pairs): no T1 arm or stage-1 file is accepted"
+
+
+def check_arms(arms, root=ROOT):
     if not isinstance(arms, dict) or set(arms) - ARM_KEYS:
         raise Refused(f"arms must be a subset of {sorted(ARM_KEYS)}")
+    if "T1" in arms and t1_void_problem(root):
+        raise Refused(t1_void_problem(root))
     for k in ("base", "INC", "E9"):
         if k not in arms:
             raise Refused(f"arm {k} missing")
@@ -374,7 +392,7 @@ def decide(m, out, root=ROOT):
     cases, csha = open_dev(m["dev_cases"], pins, root)
     git_tracked_clean(root, m["pre_registration"])
     arms = m["arms"]
-    check_arms(arms)
+    check_arms(arms, root)
     base, inc, vecs = read_arms(arms, cases, pins[DEV_KEY], pins)
     L = layout(cases)
     res = Resamples(L)
@@ -398,6 +416,8 @@ def decide(m, out, root=ROOT):
 def stage1(tag, m, out, root=ROOT):
     if tag not in CHALLENGERS:
         raise Refused(f"--stage1 takes T1 or T2, not {tag!r}")
+    if tag == "T1" and t1_void_problem(root):
+        raise Refused(t1_void_problem(root))
     if not isinstance(m, dict) or any(k not in m for k in ("dev_cases", "pre_registration", "seed0")):
         raise Refused("a stage-1 manifest needs dev_cases, pre_registration and seed0")
     if out and Path(out).exists():
