@@ -47,6 +47,12 @@ k6_pin() {   # sha256 pinned for a round-6 file in acceptance/improve/k6_pins.js
 k6_adapter_pin() {   # sha256 pinned for an adapter's adapter_model.safetensors in acceptance/improve/k6_pins.json ("" when absent)
   python3 -c "import json, sys; print((json.load(open('acceptance/improve/k6_pins.json')).get('adapters') or {}).get(sys.argv[1], ''))" "$1" 2>/dev/null
 }
+k7_pin() {   # sha256 pinned for a round-7 file in acceptance/improve/k7_pins.json ("" when absent)
+  python3 -c "import json, sys; print(json.load(open('acceptance/improve/k7_pins.json')).get(sys.argv[1], ''))" "$1" 2>/dev/null
+}
+k7_adapter_pin() {   # sha256 pinned for an adapter's adapter_model.safetensors in acceptance/improve/k7_pins.json ("" when absent)
+  python3 -c "import json, sys; print((json.load(open('acceptance/improve/k7_pins.json')).get('adapters') or {}).get(sys.argv[1], ''))" "$1" 2>/dev/null
+}
 code_manifest() { { printf '%s\n' $CODE_FILES; ls src/cyberdef/*.py | grep -v -E '/(exec_harness|exec_oracle|feed)\.py$'; } \
                   | sort | while read -r f; do [ -f "$f" ] && sha256sum "$f" || echo "MISSING  $f"; done; }
 # Pre-registered CoT evaluation (as in the queue jobs P60/P61/P86): SC-CoT greedy generation with vLLM, 4096 tokens,
@@ -313,21 +319,22 @@ test)
       MW=$(k5_pin "$cases"); MH=$(sha256sum "$cases" | cut -c1-64)
       [ -n "$MW" ] && [ "$MH" = "$MW" ] || { echo "::error::$cases sha256 ${MH:0:16} does not match acceptance/improve/k5_pins.json (${MW:0:16})"; exit 1; }
     fi
-    case "$cases" in results/m1_dev_cases.json|results/m1_test_cases.json)   # round 6: untracked; sha256 pinned in acceptance/improve/k6_pins.json
-      MW=$(k6_pin "$cases"); MH=$(sha256sum "$cases" | cut -c1-64)
-      [ -n "$MW" ] && [ "$MH" = "$MW" ] || { echo "::error::$cases sha256 ${MH:0:16} does not match acceptance/improve/k6_pins.json (${MW:0:16})"; exit 1; } ;;
+    case "$cases" in results/m1_dev_cases.json|results/m1_test_cases.json)   # round 7: untracked; sha256 pinned in acceptance/improve/k7_pins.json
+      MW=$(k7_pin "$cases"); MH=$(sha256sum "$cases" | cut -c1-64)
+      [ -n "$MW" ] && [ "$MH" = "$MW" ] || { echo "::error::$cases sha256 ${MH:0:16} does not match acceptance/improve/k7_pins.json (${MW:0:16})"; exit 1; } ;;
     esac
     SFX=""   # an untrained base under the CoT scorer gets its own file name (17 Nov: the selective base overwrote it)
     if [ -z "$P_adapter_tag" ] && [ "$P_scorer" = cot ]; then SFX="-cot"; fi
     OUT="results/ci_ev_${P_adapter_tag:-$P_slug}${SFX}_${key}.json"
-    case "$key" in m1dev|m1test)   # round 6: the adapter scored here is the pinned one (a blank tag is the base model: nothing to pin)
+    case "$key" in m1test)   # round 7: the adapter read here is the pinned one (a blank tag is the base model: nothing to pin; m1dev trains it in this run)
       if [ -n "$P_adapter_tag" ]; then
-        AH=$(sha256sum "out/imp_$P_adapter_tag/adapter_model.safetensors" 2>/dev/null | cut -c1-64 || true); AW=$(k6_adapter_pin "$P_adapter_tag" || true)
-        [ -n "$AW" ] && [ "$AH" = "$AW" ] || { echo "::error::adapter out/imp_$P_adapter_tag sha256 ${AH:0:16} does not match acceptance/improve/k6_pins.json adapters (${AW:0:16})"; exit 1; }
+        AH=$(sha256sum "out/imp_$P_adapter_tag/adapter_model.safetensors" 2>/dev/null | cut -c1-64 || true); AW=$(k7_adapter_pin "$P_adapter_tag" || true)
+        [ -n "$AW" ] && [ "$AH" = "$AW" ] || { echo "::error::adapter out/imp_$P_adapter_tag sha256 ${AH:0:16} does not match acceptance/improve/k7_pins.json adapters (${AW:0:16})"; exit 1; }
       fi ;;
     esac
-    if [ "$key" = m1test ] && [ -e "$OUT" ]; then   # M1-test is read once: a defect re-run moves the result aside by hand
-      echo "::error::$OUT already exists: M1-test is read once (a defect re-run needs the file moved aside by hand)"; exit 1; fi
+    case "$key" in m1dev|m1test)   # one result per tag on M1 dev and test: a defect re-run needs the file moved aside by hand
+      if [ -e "$OUT" ]; then echo "::error::$OUT already exists: $key is scored once per tag (a defect re-run needs the file moved aside by hand)"; exit 1; fi ;;
+    esac
     echo "::group::test $key ($P_scorer) -> $OUT"
     if [ "$P_scorer" = cot ]; then
       if [ "$MACHINE" = spark ]; then

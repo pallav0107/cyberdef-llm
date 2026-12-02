@@ -47,6 +47,8 @@ on:
           - "VSP-SFT K4 final: domain-crossed low-replay sampler"
           - "VSP-SFT K4b final: K4 final + diff-site target"
           - "VSP-SFT K5d final: final items + PrimeVul external"
+          - "VSP-SFT K7 T1: K2 final + pre-2026 CVE fix pairs"
+          - "VSP-SFT K7 T2: T1 items + pooled-rank loss"
         default: "answer-only, length-matched PrimeVul"
       train_flags:
         description: "Extra trainer flags, space-separated (e.g. --items-file results/x.json --epochs 3). Defaults: --n-per-class 1000 --epochs 2 --lr 1e-4 --seed 0"
@@ -73,6 +75,8 @@ on:
           - "M1 live benchmark R2026-01..10 (round 5; finals and base only)"
           - "M1 dev R2026-01..08 (round 6; base + 9 listed finals)"
           - "M1 test R2026-09..10 (round 6; only after the committed dev GO)"
+          - "M1 dev R2026-01..08 (round 7; listed K7 challengers, once each)"
+          - "M1 test R2026-09..10 (round 7; carrier of the committed K7 decision, read once)"
         default: "pre-registered sets (PrimeVul, VulSpot x2, CASTLE, J3 held-out matched + all; CoT arms add localisation)"
       scorer:
         description: "Selective = verdict probability for HF models and adapters (CoT arms switch to SC-CoT generation automatically)"

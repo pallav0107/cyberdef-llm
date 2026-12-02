@@ -145,3 +145,42 @@ result appended here; the lists are the minimum each checker must catch.
 - check_k7_untouched.py (--selftest, temp repo): a one-byte edit of each listed file, the scorer staged with a change, the scorer deleted, an unlisted tracked file edited or deleted (UNLISTED),
   an M1-test file under results/ at depth 1 and 2, the k6 branch moved, an unknown revision, a changed untracked data file (DATA pin). A change to an allowed file (ci_plan.py) and a new file are
   correctly not flagged.
+
+## K7 checkers against the REAL K7 scripts (round 7, 2026-12-03, after the build)
+The "K7 checkers" lists above were applied to the REAL scripts (scripts/imp_k7_ensemble.py, imp_k7_gate.py, imp_k7_target.py, ci_plan.py, ci_step.sh,
+imp_train.py) by `/tmp/k7mut.py` (temp copies, the real files never edited; each mutant ran the checker with --script / --gate / --target / --scripts-dir, the
+gate and target mutants with `--only <code prefix>` of the cases the mutant is aimed at, STATIC always on). All six checkers pass on the real scripts first (0 failures).
+The mutants are the minimum lists above, translated to the real code; "pins matched by position" and "round6_dev unpinned" have no analogue in the real gate
+(pins are looked up by tag) and were not run. A survivor is listed with its class: EQUIVALENT (a second rule of the real script refuses the same input) or GAP
+(a non-equivalent behaviour no checker case isolates; the checker is not edited).
+
+- ensemble (11 mutants, 10 caught, 1 survivor): clip 1e-9 / 1e-4 / none, mean of probabilities, a weights parameter, a base or tenth arm accepted, a set-level statistic, a row's
+  label read, an extra flag, arms joined by position: all caught (CLIP, E9_CLIP, E9_VALUE, NO_WEIGHTS, STATIC_LEGIT, REFUSE_ARMS, ONLY_ID_P, STATIC_FLAGS, ROW_ORDER). SURVIVED, EQUIVALENT:
+  the NaN test dropped, because `0 <= nan <= 1` is false and the range test still refuses it.
+- gate (72 mutants, 63 caught, 9 survivors): S 0.830 -> 0.828 / 0.832, halves 0.778 / 0.782, H0 / H1 not required, seed rule dropped / 0.798, stage 1 `>` / 0.728, percentile 5, pair bound
+  only, cluster bound only, every guard dropped or weakened (above-base dropped or on S, above-length dropped or direction ignored, B wins dropped / slack 1 / slack 3, guards on the screen route
+  only), tie order, first passer, DISPLACE over SCREEN, halves by name only / by pairs only / project not lowercased / not stripped / (i // 2) % 2, rng 7 -> 3, rng 8 -> 9, 10,000 -> 1,000,
+  E9 as mean of probabilities / clip 1e-9 / clip 1e-3 / F2 arms only (E9_SEMANTICS), forbidden names, round-6 result pin and provenance pin, git.ref (not checked, prefix), git.dirty (not checked,
+  falsy-only), run id (not compared, int in both places), model, scorer, provenance adapter, result_sha256, cases sha, per_case duplicates / NaN, pre-registration not tracked, an arm outside the five,
+  arm sizes, adapters not compared, --out overwritten / silently skipped, stage-1 seed-0 adapter not pinned to T[0], --incumbent-check opening an F1 file / writing a file / printing an E9 line / printing 3 decimals:
+  all caught. SURVIVORS: S > S(INC) dropped (EQUIVALENT: a positive lower bound implies it); per_case coverage unchecked, vsp_final_k4b_s2 accepted, the --out pre-check removed, the pre-registration
+  existence test removed, the --stage1 tag test removed (EQUIVALENT: a later set / adapter / KeyError / open(..., "x") / git ls-files refusal gives exit 2 for the same input); forbidden sha by content removed
+  (EQUIVALENT in the fixture: the REFUSE_FORBIDDEN_SHA case moves the dev pin onto the test sha, and the entries' provenance cases_file_sha256 then differs from that pin, so the provenance rule refuses
+  it; with an unmoved pin the dev-pin test refuses it first); dev pin test removed (GAP: REFUSE_PIN changes only the pin, so the provenance cases sha refuses; the provenance sha is compared with the PIN, not with
+  the opened file, so a dev_cases file edited in place (same ids, intact pins) is accepted by that mutant, and no case edits the dev file); --incumbent-check without the pinned-sha test of an F2 file
+  (GAP: the checker edits the result only, so the provenance result_sha256 refuses; a result and provenance edited together, as REFUSE_R6_EDITED does for the manifest path, is not tried for --incumbent-check).
+- target (52 mutants, 47 caught, 5 survivors): a80 `>` / 0.79, a70 `>` / 0.69, lower bound at the 5th percentile, pair bound ignored, cluster bound ignored, (c) ignored / 2 SE -> 0 / baseline direction ignored,
+  any seed suffices, clusters not stripped / not lowercased / one per pair, rng 0 -> 5, rng 1 -> 6, 10,000 -> 1,000, the exit codes of MET-0.70 and NOT MET, an E9 carrier scored as nine seeds, E9 clip 1e-9 and
+  mean of probabilities, decision tracking, carrier_adapters, decision dev sha, round-6 sha against the decision and against the pin, decision path not pinned to the repo (caught here), stray m1test files
+  (not checked, not recursive, every canonical tag allowed), non-blank base adapter, git.ref (not checked, prefix), git.dirty (not checked, falsy-only), model, scorer, run id (not compared, int in both places),
+  provenance adapter, result_sha256, provenance cases sha, duplicate rows, NaN, --out silently skipped, auroc_ci90 not recorded: all caught. SURVIVORS, all EQUIVALENT: vsp_final_k4b_s2 accepted, coverage unchecked,
+  the --out pre-check removed, adapters compared as a set (the per-position adapter test of scores() refuses the same manifest), the pinned test-cases test removed (the provenance cases sha refuses the same
+  files; as for the dev set above, an in-place edited test file with intact pins is not tried).
+- plan (30 mutants over ci_plan.py and ci_step.sh, 28 caught, 2 survivors): round-6 test choice / dev choice / both not closed, decision not tracked, decision not clean vs HEAD, any tag on m1test, carrier_adapters not
+  required, vsp_final_k4b_s2 not refused (anywhere), any model, any scorer, seed not bound, data not matched, stage 2 not enforced, STOP accepted, K7 tags on other sets, T2 pool flags missing, items file renamed, test only
+  on m1dev, tag not restricted on m1dev, m1test with train + test; ci_step.sh: adapter pin not checked, checked on m1dev too, blank tag checked, empty pin equals empty hash, k6_pins.json used for the adapter pin,
+  m1dev rerun allowed, m1test rerun allowed, the once rule on every set: all caught. SURVIVORS: the common vsp_final_k4b_s2 test of check_k7_common removed (EQUIVALENT: check_k7_test refuses a decision listing
+  it and check_k7_dev refuses any tag outside the six K7 tags); the m1 cases-file shas read from k6_pins.json instead of k7_pins.json in ci_step.sh (GAP: step_world writes identical dev / test shas into both pins files).
+- train (10 mutants, 10 caught): bank not detached, no FIFO cap, W ignored, no /GA scaling, sum instead of mean, classes swapped, the current pair banked before its own term, the pair term perturbed with the pool off,
+  pool_terms missing from the log, the pool branch entered with --pool-loss 0 (caught here by OFF_STATS, because the real trainer records a pool statistic).
+Net: no non-equivalent survivor in the ensemble, train and target suites except the GAPs named (target: none; gate: dev-pin file test and the --incumbent-check pin test; plan: the k6 / k7 pins file for the case-file sha).

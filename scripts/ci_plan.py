@@ -12,7 +12,7 @@ Adapter name: training writes out/imp_<TAG> (ci_step.sh refuses a TAG whose adap
 overwritten); "test only" reads out/imp_<TAG>, or the base model when TAG is blank.
 """
 from __future__ import annotations
-import json, os, re, sys
+import json, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ci_route import decide  # noqa: E402
@@ -54,6 +54,18 @@ K6_ADAPTERS = ("vsp_sft_r1", "vsp_sft_r1_s1", "vsp_sft_r1_s2", "vsp_sft_r2", "vs
 K6_REFUSED_TAG = "vsp_final_k4b_s2"   # orphan of attempt-5 run 45821835827 (network outage 27 Nov: trained, never tested); superseded by vsp_final_k4b_s2_r2 (run 45941994411)
 K6_MODEL = "Qwen/Qwen3.8-27B"   # the only model scored on m1dev / m1test, and only by the selective scorer (round 6 hardening)
 D3_TAGS = (D3_TAG, K5D_D3_TAG)
+# round 7 (K7): the round-6 M1 choices are closed. The listed challengers (T1, T2; three seeds each) are trained and scored once each on dev,
+# and only the carrier named by the committed K7 gate decision (results/k7/gate_decision.json) is scored on test, once (scripts/imp_k7_gate.py)
+M1_DEV7_SET = "M1 dev R2026-01..08 (round 7; listed K7 challengers, once each)"
+M1_TEST7_SET = "M1 test R2026-09..10 (round 7; carrier of the committed K7 decision, read once)"
+K7_T1_DATA = "VSP-SFT K7 T1: K2 final + pre-2026 CVE fix pairs"
+K7_T2_DATA = "VSP-SFT K7 T2: T1 items + pooled-rank loss"
+K7_ITEMS = "results/vsp_sft_k7t_items.json"   # built by scripts/imp_build_k7_items.py (K2 items + pre-2026 CVE fix pairs)
+K7_GATE_DECISION = "results/k7/gate_decision.json"
+K7_STAGE1 = "results/k7/stage1_%s.json"   # written by scripts/imp_k7_gate.py --stage1 T1|T2; seeds 1 and 2 need decision CONTINUE
+K7_FAMILY = {"vsp_k7_t1": ("T1", 0), "vsp_k7_t1_s1": ("T1", 1), "vsp_k7_t1_s2": ("T1", 2),
+             "vsp_k7_t2": ("T2", 0), "vsp_k7_t2_s1": ("T2", 1), "vsp_k7_t2_s2": ("T2", 2)}   # tag -> (challenger, --seed)
+K7_DATA_OF = {"T1": K7_T1_DATA, "T2": K7_T2_DATA}
 D3_DATAS = (VSP_D3_DATA, K5D_D3_DATA)
 VSP_PROBE_SET = "VSP linux held-out probe (base or pilot adapters only; descriptive)"
 TEST_SETS = {   # choice -> set keys. PREREG is completed per arm in plan() (the queue jobs P60/P61/P86 evaluate exactly these)
@@ -70,6 +82,8 @@ TEST_SETS = {   # choice -> set keys. PREREG is completed per arm in plan() (the
     "VSP-T real-world fix pairs (VSP-T, CASTLE, PrimeVul 300)": ["vspt", "castle", "pv300"],   # VSP_SFT_R1_PREREG: VSP-T primary; CASTLE, PV300 descriptive
     M1_DEV_SET: ["m1dev"],   # round 6: base + the 9 listed adapters, test only
     M1_TEST_SET: ["m1test"],   # round 6: base + the gate winner's adapters, test only, after the committed GO
+    M1_DEV7_SET: ["m1dev"],   # round 7: the six K7 challenger tags, train + test, once each
+    M1_TEST7_SET: ["m1test"],   # round 7: base + the carrier of the committed K7 decision, test only, once
     M1_SET: ["m1"],   # round 5: finals and the base model only; a vsp_pilot* tag or a pilot data choice is refused (plan())
     VSP_DEV_SET: ["vspdev"],
     VSP_DEV3_SET: ["vspdev3"],   # attempt-6 confirmation fold: only d3 pilots (tag prefix vsp_pilot_k4b_d3) and the base model
@@ -111,7 +125,10 @@ DATA = {
     "VSP-SFT K1 final: pair-contrastive length-balanced": ("results/vsp_sft_items.json", PAIR_BAL),
     "VSP-SFT K2 final: + linux V-longer pairs": ("results/vsp_sft_k2_items.json", PAIR_BAL),
     "VSP-SFT K4 final: domain-crossed low-replay sampler": ("results/vsp_sft_k4_items.json", PAIR_DOM),
-    "VSP-SFT K4b final: K4 final + diff-site target": ("results/vsp_sft_k4b_items.json", PAIR_DOM),   # attempt 5 (dev2 gate winner K4b)
+    "VSP-SFT K4b final: K4 final + diff-site target": ("results/vsp_sft_k4b_items.json", PAIR_DOM),
+    K7_T1_DATA: (K7_ITEMS, PAIR_BAL),   # round 7: exactly the F2 recipe on the K2 items plus pre-2026 CVE fix pairs
+    K7_T2_DATA: (K7_ITEMS, PAIR_BAL + " --pool-loss 1 --pool-bank 64"),   # round 7: T1 plus the pooled-rank loss (one variable)
+   # attempt 5 (dev2 gate winner K4b)
 }
 ARM7_GATE_MIN = 200    # pre-registered: arm 7 needs >= 200 X_strict traces in the build it trains on
 MODEL_STEPS = {"train + test": (True, True), "train only": (True, False), "test only": (False, True)}
@@ -120,6 +137,70 @@ ALL_STEPS = set(MODEL_STEPS) | {"checks + status", "trace bank"}
 
 def slug(model: str) -> str:
     return re.sub(r"[^a-z0-9.]+", "-", model.split("/")[-1].lower()).strip("-")
+
+
+def tracked_json(path):
+    """the parsed JSON of a git-tracked file that is unmodified vs HEAD; None when missing, malformed, untracked or modified."""
+    try:
+        obj = json.load(open(path))
+    except (OSError, ValueError):
+        return None
+    if subprocess.run(["git", "ls-files", "--error-unmatch", path], capture_output=True).returncode != 0:
+        return None
+    if subprocess.run(["git", "diff", "--quiet", "HEAD", "--", path], capture_output=True).returncode != 0:
+        return None
+    return obj
+
+
+def check_k7_common(model, scorer, tag):
+    if model != K6_MODEL:
+        raise SystemExit(f"plan: round-7 m1dev / m1test are scored with {K6_MODEL} only (got '{model}')")
+    if scorer != "selective":
+        raise SystemExit("plan: round-7 m1dev / m1test are scored by the selective scorer only (not zero-shot)")
+    if tag == K6_REFUSED_TAG:
+        raise SystemExit(f"plan: {K6_REFUSED_TAG} is refused on every M1 set")
+
+
+def check_k7_test(steps, tag):
+    """round-7 m1test: test only, the base or a carrier adapter of the committed, unmodified K7 decision."""
+    if steps != "test only":
+        raise SystemExit("plan: round-7 m1test is scored with steps 'test only' (no training run may name it)")
+    dec = tracked_json(K7_GATE_DECISION)
+    ads = dec.get("carrier_adapters") if isinstance(dec, dict) else None
+    if not isinstance(ads, list):
+        raise SystemExit("plan: m1test needs results/k7/gate_decision.json (valid JSON with carrier_adapters, tracked by git and unmodified vs HEAD)")
+    if K6_REFUSED_TAG in ads:
+        raise SystemExit(f"plan: {K6_REFUSED_TAG} is refused on every M1 set")
+    if tag and tag not in ads:
+        raise SystemExit(f"plan: tag '{tag}' is not a carrier adapter of the K7 decision ({', '.join(map(str, ads))})")
+
+
+def check_k7_dev(steps, tag, data, train_flags):
+    """round-7 m1dev: only the six listed K7 tags, train + test, their own data choice, --seed bound to the tag, stage 2 only after CONTINUE."""
+    if steps != "train + test":
+        raise SystemExit("plan: round-7 m1dev is scored with steps 'train + test' (a K7 challenger is trained in the run that scores it)")
+    if tag not in K7_FAMILY:
+        raise SystemExit(f"plan: tag '{tag}' is not one of the six K7 challenger tags; only they may be scored on round-7 m1dev (the base is not)")
+    chal, seed = K7_FAMILY[tag]
+    if data != K7_DATA_OF[chal]:
+        raise SystemExit(f"plan: tag '{tag}' trains '{K7_DATA_OF[chal]}', not '{data}'")
+    seeds = {int(x) for x in re.findall(r"--seed(?:\s+|=)(\d+)", train_flags)} or {0}
+    if seeds != {seed}:
+        raise SystemExit(f"plan: tag '{tag}' needs --seed {seed} in TRAIN_FLAGS (got {sorted(seeds)})")
+    if seed > 0:
+        st = tracked_json(K7_STAGE1 % chal)
+        if not (isinstance(st, dict) and st.get("decision") == "CONTINUE"):
+            raise SystemExit(f"plan: a K7 stage-2 tag needs results/k7/stage1_{chal}.json (tracked, unmodified, decision CONTINUE)")
+
+
+def check_k7(test_set, steps, tag, data, train, model, scorer, train_flags):
+    """the round-7 M1 rules; a vsp_k7_* tag and the K7 data exist only on the two round-7 choices."""
+    on_dev, on_test = test_set == M1_DEV7_SET, test_set == M1_TEST7_SET
+    if (tag.startswith("vsp_k7_") or (train and data in K7_DATA_OF.values())) and not (on_dev or on_test):
+        raise SystemExit("plan: vsp_k7_* tags and the K7 data exist only on the round-7 M1 dev / test choices")
+    if on_dev or on_test:
+        check_k7_common(model, scorer, tag)
+        check_k7_test(steps, tag) if on_test else check_k7_dev(steps, tag, data, train_flags)
 
 
 def plan(env) -> dict:
@@ -167,37 +248,11 @@ def plan(env) -> dict:
         raise SystemExit(f"plan: tag '{tag}' is a pilot adapter: it may be tested on the VSP dev split only, "
                          "never on VSP-T")
     keys_of_set = TEST_SETS.get(test_set, [])
-    k6dev, k6test = "m1dev" in keys_of_set, "m1test" in keys_of_set
+    if test_set in (M1_DEV_SET, M1_TEST_SET):
+        raise SystemExit("plan: the round-6 M1 choices are closed in round 7 (use the round-7 M1 dev / test choices)")
     if "m1" in keys_of_set:
         raise SystemExit("plan: the full M1 set is refused in round 6 (use the M1 dev / M1 test sets)")
-    if (k6dev or k6test) and train:
-        raise SystemExit("plan: no training run may name m1dev / m1test (they are scored with 'test only')")
-    if (k6dev or k6test) and model != K6_MODEL:
-        raise SystemExit(f"plan: m1dev / m1test are scored with {K6_MODEL} only (got '{model}')")
-    if (k6dev or k6test) and scorer != "selective":
-        raise SystemExit("plan: m1dev / m1test are scored by the selective scorer only (not zero-shot)")
-    if (k6dev or k6test) and tag == K6_REFUSED_TAG:
-        raise SystemExit(f"plan: {K6_REFUSED_TAG} is refused on every M1 set")
-    if k6dev and tag and tag not in K6_ADAPTERS:
-        raise SystemExit(f"plan: tag '{tag}' is not one of the 9 listed adapters; only they and the base model may be scored on m1dev")
-    if k6test:
-        win = []
-        try:
-            dec = json.load(open(K6_GATE_DECISION))
-            gate_ok = dec.get("decision") == "GO"
-            win = dec.get("winner_adapters") or []
-        except (OSError, ValueError, AttributeError):
-            gate_ok = False
-        if gate_ok:
-            import subprocess
-            if subprocess.run(["git", "ls-files", "--error-unmatch", K6_GATE_DECISION], capture_output=True).returncode != 0:
-                gate_ok = False
-            elif subprocess.run(["git", "diff", "--quiet", "HEAD", "--", K6_GATE_DECISION], capture_output=True).returncode != 0:
-                gate_ok = False
-        if not gate_ok:
-            raise SystemExit(f"plan: m1test needs {K6_GATE_DECISION} with decision GO, tracked by git and unmodified vs HEAD")
-        if tag and tag not in win:
-            raise SystemExit(f"plan: tag '{tag}' is not one of the gate winner's adapters ({', '.join(map(str, win))})")
+    check_k7(test_set, steps, tag, data, train, model, scorer, env.get("TRAIN_FLAGS", ""))
     if "m1" in keys_of_set and (tag.startswith("vsp_pilot") or data.startswith("VSP pilot")):
         raise SystemExit(f"plan: tag '{tag}' / '{data}' is a pilot: pilots are never tested on M1 (finals and the base model only)")
     if tag.startswith(K5D_FINAL_TAG) or data.startswith("VSP-SFT K5d"):

@@ -2,6 +2,8 @@
   --pair-loss W   pairwise ranking term (items-file in pair-adjacent order, batch = one pair, accum 4)
   --pair-batches  same batching WITHOUT the ranking term (the #1 control)
   --adv-length L  gradient-reversal length adversary (#6)
+  --pool-loss W --pool-bank M  pooled-rank term (round 7, T2): each pair's verdict margins are ranked against the detached margins of the
+                  last M earlier pairs of the other class (needs --pair-loss); default 0 = off, identical to the trainer without it
 train_devign.py itself is never modified. Original docstring follows.
 QLoRA fine-tune on a registered benchmark's TRAIN split (Devign or PrimeVul via --dataset),
 leakage-deduped vs val/test. Teacher-free: targets are the dataset's ground-truth labels.
@@ -10,6 +12,7 @@ memorised ~1e-5 loss. Trains + prints an in-process validation sanity; the headl
 baseline-vs-tuned comparison is run separately by extbench.py / selective_eval.py on TEST."""
 from __future__ import annotations
 import argparse, json, math, re
+from collections import deque
 import torch
 from transformers import AutoTokenizer, TrainingArguments, Trainer, DataCollatorForSeq2Seq
 from datasets import Dataset
@@ -212,6 +215,9 @@ def main():
                          "inside every other project, minority stratum of other shown twice per epoch); all but "
                          "sequential need --items-file in pair-adjacent order")
     ap.add_argument("--adv-length", type=float, default=0.0, help="gradient-reversal strength for the ln(chars) adversary head (0 = off)")
+    ap.add_argument("--pool-loss", type=float, default=0, help="weight of the pooled-rank term: mean softplus(-(s_vuln - s_safe_bank)) + mean softplus(-(s_vuln_bank - s_safe)) over "
+                    "detached per-class FIFO banks of the last --pool-bank earlier pair margins; 0 = off (needs --pair-loss)")
+    ap.add_argument("--pool-bank", type=int, default=0, help="size M of each per-class FIFO bank of the pooled-rank term (0 = off)")
     ap.add_argument("--meta", default="", help="free text recorded in the train log (e.g. bank=quick)")
     ap.add_argument("--logging-steps", type=int, default=10)
     ap.add_argument("--grad-ckpt", choices=["on", "off"], default="on", help="explicit gradient checkpointing + use_cache=False: a pure MEMORY optimisation (identical gradients), not a recipe change")
@@ -219,6 +225,8 @@ def main():
     ap.add_argument("--warmup-steps", type=int, default=15, help="LR warmup steps (default 15 = the previous hardcoded value)")
     ap.add_argument("--dry-run", action="store_true", help="build the data, print balance, then exit")
     a = ap.parse_args()
+    if a.pool_loss > 0 and (a.pair_loss <= 0 or a.pool_bank < 1):
+        raise SystemExit("--pool-loss needs --pair-loss > 0 and --pool-bank >= 1")
     torch.manual_seed(a.seed)
 
     tok = AutoTokenizer.from_pretrained(a.base)
@@ -310,7 +318,8 @@ def main():
         return b
 
     class ImpTrainer(Trainer):
-        stats = {"ce": [], "pair": [], "adv": []}
+        stats = {"ce": [], "pair": [], "adv": [], "pool": []}
+        bank = {"v": deque(maxlen=a.pool_bank), "s": deque(maxlen=a.pool_bank)}   # detached margins of earlier pairs, per class (--pool-loss)
 
         def _get_train_sampler(self, *x, **k):
             if pair_mode and a.pair_sampler != "sequential":
@@ -319,6 +328,20 @@ def main():
             if pair_mode:
                 return torch.utils.data.SequentialSampler(self.train_dataset)
             return super()._get_train_sampler(*x, **k)
+
+        def _pool_term(self, s_v, s_s):
+            """mean over the SAFE bank of softplus(-(s_v - b)) + mean over the VULNERABLE bank of softplus(-(b - s_s)); the current pair joins the
+            banks afterwards, so an empty bank contributes 0 and no bank value carries gradient."""
+            bv, bs = self.bank["v"], self.bank["s"]
+            term = s_v.new_zeros(())
+            if bs:
+                term = term + torch.nn.functional.softplus(-(s_v - torch.stack(list(bs)))).mean()
+            if bv:
+                term = term + torch.nn.functional.softplus(-(torch.stack(list(bv)) - s_s)).mean()
+            bv.append(s_v.detach())
+            bs.append(s_s.detach())
+            self.stats["pool"].append(float(term.detach()))
+            return term
 
         def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
             lf = inputs.pop("len_feat"); vdiv = inputs.pop("vdiv"); tidv = inputs.pop("tidv"); tids = inputs.pop("tids"); rk = inputs.pop("rank")
@@ -337,6 +360,8 @@ def main():
                 pl = -torch.nn.functional.logsigmoid(sc[0] - sc[1])
                 loss = loss + a.pair_loss * pl / self.args.gradient_accumulation_steps   # extra terms are per-microbatch means: scale like the GA-scaled CE
                 self.stats["pair"].append(float(pl.detach()))
+                if a.pool_loss > 0:
+                    loss = loss + a.pool_loss * self._pool_term(sc[0], sc[1]) / self.args.gradient_accumulation_steps
             if adv is not None:
                 h = out.hidden_states[-1]
                 pooled = torch.stack([h[i, pos0[i] + max(0, int(vdiv[i])) - 1] for i in range(h.shape[0])])   # position predicting the verdict token
@@ -359,11 +384,11 @@ def main():
         sampler_log = {"mode": a.pair_sampler, "epochs_iterated": None,
                        "natural_counts": imp_pairs.counts(strata, range(len(strata))) if strata is not None else None}
     json.dump({"pair_sampler": sampler_log,
-               "flags": {"pair_sampler": a.pair_sampler, "pair_loss": a.pair_loss, "pair_batches": a.pair_batches, "adv_length": a.adv_length, "items_file": a.items_file, "meta": a.meta,
+               "flags": {"pair_sampler": a.pair_sampler, "pair_loss": a.pair_loss, "pool_loss": a.pool_loss, "pool_bank": a.pool_bank, "pair_batches": a.pair_batches, "adv_length": a.adv_length, "items_file": a.items_file, "meta": a.meta,
                          "dataset": a.dataset, "n_per_class": a.n_per_class, "epochs": a.epochs, "lr": a.lr, "seed": a.seed,
                          "warmup_steps": a.warmup_steps, "base": a.base, "mode": mode},
                "n_train": len(items),
-               "pair_terms": len(ImpTrainer.stats["pair"]), "pair_steps": len(ImpTrainer.stats["ce"]),   # K4b screen: one pair term per pair-step
+               "pair_terms": len(ImpTrainer.stats["pair"]), "pool_terms": len(ImpTrainer.stats["pool"]), "pair_steps": len(ImpTrainer.stats["ce"]),   # K4b screen: one pair term per pair-step
                "stats_means": {k: (sum(v) / len(v) if v else None) for k, v in ImpTrainer.stats.items()},
                "log_history": tr.state.log_history, "last200": {k: (sum(v[-200:]) / len(v[-200:]) if v else None) for k, v in ImpTrainer.stats.items()}},
               open(a.out.rstrip("/") + "_imp_train_log.json", "w"))
