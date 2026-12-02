@@ -79,3 +79,69 @@ RESULTS (2026-12-03, against the real scripts/imp_k6_report.py; every mutation a
 - SURVIVED (exit 0), three mutants, all reported rather than worked around: (a) the up-front "--out exists" test removed: EQUIVALENT, open(..., "x") still refuses and writes nothing (REFUSE_OUT_EXISTS passes legitimately); (b) the check that the 3 seeds do not use vsp_final_k4b_s2 removed: EQUIVALENT in the fixture world (the winner is F2, so the adapters != winner_adapters test refuses the same manifests; the checker's REFUSE_K4B_S2 cannot isolate it); (c) imp_k6_target.git_ok (gate decision tracked and unmodified vs HEAD) removed: NOT CAUGHT, a checker gap. REFUSE_DECISION_MODIFIED only edits "GO" to "NO-GO", which the GO test refuses first; no case leaves the decision GO while untracked or modified against HEAD. The script does call git_ok; imp_k6_target's own selftest covers it.
 
 K6 report checker, gap closed 2026-12-03: survivor (c) "T.git_ok removed" now FAILS (rc 1, REFUSE_DECISION_EDITED_STILL_GO: gate decision still GO and valid JSON but edited after commit). Real script: rc 0. Survivors (a) open(out, "x") and (b) refused-adapter check remain behaviourally equivalent as recorded above.
+
+## K7 checkers (round 7, 2026-12-03, fail-first, before any K7 script exists)
+Seven checkers plus acceptance/improve/k7_common.py (the shared contract and the independent AUROC, bootstrap, halves, E9 and decision-rule code). Every
+checker FAILED before the build (no scripts/imp_k7_{gate,target,ensemble}.py, no k7_pins.json, no results/vsp_sft_k7t_items.json, no pool flags in imp_train.py,
+no round-7 changes in ci_plan.py / ci_step.sh / spark.yml); check_k7_untouched.py PASSED (nothing touched). No result file under results/ was opened or hashed
+by any checker run for this commit except by check_k7_untouched (git diff and sha256 of the pinned untracked case files, no value read). No M1-test file or
+score exists or was created. The numbers below were produced by running the checkers against THROWAWAY reference implementations written to the contract in the
+checker docstrings (kept outside the repo in /tmp/ref7, deleted with it): the reference gate, target, ensemble and a patched ci_plan.py / ci_step.sh / imp_train.py.
+Each checker passed its reference with 0 failures (the only remaining failure for gate and plan is the missing acceptance/improve/k7_pins.json, a builder
+deliverable), then every mutant below was applied to a COPY of the reference and the checker was run on the cases of the mutant's own prefix (`--only`).
+When the real scripts exist the SAME mutations must be applied to them (copy, edit, run the checker with --gate / --target / --script / --scripts-dir) and the
+result appended here; the lists are the minimum each checker must catch.
+
+- check_k7_ensemble.py (reference: imp_k7_ensemble.py, 11 mutants, 10 caught): clip 1e-6 -> 1e-9 (STATIC_CLIP, CLIP, E9_CLIP); clip 1e-4 (E9_VALUE); no clip (E9_CLIP);
+  mean of probabilities instead of the mean of logits (E9_VALUE, SELFTEST); a `weights` parameter (STATIC_LEGIT, NO_WEIGHTS); a base arm or a tenth arm accepted
+  (REFUSE_ARMS); a set-level statistic (mean subtracted over the batch) (E9_VALUE, ROW_ALONE, ONLY_ID_P); a read of the row's `label` (STATIC_LEGIT, ONLY_ID_P);
+  an extra command-line flag (STATIC_FLAGS); arms joined by position instead of by id (ENSEMBLE, ROW_ORDER). SURVIVED (equivalent): NaN check dropped, because
+  `0 <= nan <= 1` is false and the range test still refuses it. The scorer legitimacy part (SCORER_FIELD / SCORER_SET: p_vuln of scripts/imp_selective.py may depend on
+  c["code"] only) PASSES on the untouched scorer today; it is an invariant, not a fail-first check.
+- check_k7_gate.py (reference: imp_k7_gate.py, 71 mutants, 65 caught, 6 survivors named below; each mutant ran only the cases of its own code):
+  S threshold 0.830 lowered / raised by 0.002 (SCREEN_S_EDGE_FAIL / _PASS); the half thresholds lowered, H0 not required, H1 not required (SCREEN_H0_FAIL, SCREEN_H1_FAIL);
+  the seed rule dropped or 0.798 (SCREEN_SEED_FAIL); stage 1 with > instead of >= or a threshold lowered by 0.002 (STAGE1, the exact 0.7300 / 0.7299 pair);
+  percentile 5 instead of 1.667 (DISPLACE_*, STATIC); pair bound only (DISPLACE_CLUSTER_ONLY); cluster bound only (DISPLACE_PAIR_ONLY, three repositories in which every
+  repository gains but the pair bound is -0.026); the guards: above-base dropped or taken on S instead of every seed (GUARD_BASE), above-length dropped or the length direction
+  ignored (GUARD_LENGTH), B wins dropped / slack 1 / slack 3 (GUARD_BWINS, fixture at +0.667 and -0.333 from base - 2), the guards only on the screen route (GUARD_BASE_DISPLACE);
+  tie order T1 before T2 (CARRIER_TIE), the first passer instead of the highest S (CARRIER_BEST), DISPLACE preferred over SCREEN (CARRIER_ROUTE); halves ordered by name only,
+  by pairs only, project not lowercased, project not stripped, half index (i // 2) % 2 (SCREEN_PASS / SCREEN_H*, through the recorded halves lists and S_halves);
+  rng 7 -> 3, rng 8 -> 9, 10,000 -> 1,000 (STATIC); E9 as mean of probabilities, clip 1e-9, clip 1e-3, only the F2 arms (E9_SEMANTICS, fixture with 8 % exact 0 / 1
+  probabilities proved to separate every variant by >= 0.0015 AUROC); forbidden names, dev pin, round-6 result pin, round-6 provenance pin, pins matched by position,
+  git.ref not checked or matched by prefix, git.dirty not checked or tested falsy-only (missing / 0 / null), run id not compared or an int in both places, model, scorer,
+  provenance adapter, result_sha256, cases sha, per_case duplicates / NaN, pre-registration not tracked, an arm outside the five, arm sizes, adapters not compared, --out
+  overwritten or silently skipped; --incumbent-check opening the F1 / F3 files, writing a file, printing the E9 line, printing 3 decimals (INCUMBENT_CHECK).
+  SURVIVED, all reported: S > S(INC) dropped (EQUIVALENT: a positive lower bound implies it); S >= S(INC) + 0.05 (UNOBSERVABLE at 200 pairs: every fixture with a positive
+  1.667th-percentile bound has a gap above 0.05); per_case coverage unchecked and vsp_final_k4b_s2 accepted and the --out pre-check removed and pre-registration existence
+  unchecked (EQUIVALENT in the reference: a later KeyError / adapter mismatch / open(..., "x") / git ls-files refuses the same input; a real script that lacks those backstops is
+  caught by the same cases). The exact-equality boundary of S and of the halves is NOT tested (a mean of three floats is not exact); S and the halves are tested at +-0.001.
+- check_k7_target.py (reference: imp_k7_target.py, 51 mutants, 46 caught, 5 survivors): a80 with > or 0.79 (MET80_EDGE: a seed of exactly 0.8000; MET70_EDGE: 0.7999); a70 with > or
+  0.69 (MET70_EDGE: exactly 0.7000; NOTMET_A: 0.6999); lower bound at the 5th percentile (NOTMET_B_PAIR, through the recorded bound); pair bound ignored (NOTMET_B_PAIR_ONLY: one
+  repository); cluster bound ignored (NOTMET_B_CLUSTER: a gain from one repository); (c) ignored, 2 SE -> 0, baseline direction ignored (AUROC 0.14), only the length baseline
+  (NOTMET_C_<each of the five>); any seed suffices (|=) (NOTMET_ALL); clusters not stripped / not lowercased / one per pair (CLUSTER_NORMALISED, NOTMET_B_CLUSTER); rng 0 / 1 and 10,000
+  (STATIC); exit code of MET-0.70 or NOT MET changed (MET70, NOTMET_A); an E9 carrier scored as nine seeds, or with another clip (E9_MET*, E9_SEMANTICS: nine adapters carrying exact 0 / 1);
+  decision tracking, carrier_adapters, dev sha, round-6 sha against the decision and against the pin, stray *m1test* files (also nested, also a tag outside carrier + base), adapters as
+  a set, adapter count, non-blank base adapter, git.ref, git.dirty (also missing / 0), model, scorer, run id (also an int in both places), provenance adapter, result sha, cases sha,
+  duplicate rows, NaN, --out silently skipped, auroc_ci90 not recorded. SURVIVED: decision path not pinned to the repo, vsp_final_k4b_s2 accepted, test cases file not pinned,
+  coverage not checked, --out pre-check removed (all EQUIVALENT in the reference: a second check refuses the same input). Not mutated: the exact cluster draw convention, the 2.5th vs
+  5th percentile when the two lower bounds differ by less than the 0.012 tolerance on the recorded numbers (the percentile IS pinned by the NOTMET_B cases only through the decision).
+- check_k7_plan.py (reference: a patched copy of the live ci_plan.py / ci_step.sh, 25 mutants, all 25 caught): round-6 test choice not closed, only the test choice closed
+  (CLOSED_DEV6); decision not tracked / clean (M1TEST_GATE); any tag on m1test (M1TEST_TAG); carrier_adapters not required (M1TEST_GATE); vsp_final_k4b_s2 not refused (REFUSE_K4B_S2);
+  any model or scorer (REFUSE_R1_*); seed not bound to the tag (REFUSE_SEED); data not matched to the tag (REFUSE_DATA); stage 2 not enforced, stage-1 file untracked, STOP accepted
+  (REFUSE_STAGE2); K7 tags on other sets (REFUSE_K7_ELSEWHERE); T2 pool flags missing, items file renamed (DATA, CONST); test only on m1dev (REFUSE_TESTONLY, isolated: right data and seed);
+  ci_step.sh: adapter pin not checked, checked on m1dev too, blank tag checked, empty pin equals empty hash, k6_pins.json used instead of k7_pins.json, m1dev / m1test rerun allowed,
+  the once rule on every set (STEP_*). Two reference rules are redundant with a second rule (training with m1test is refused by the m1test rule as well); both mutants of them are still caught through the cases of the other rule.
+- check_k7_train.py (reference: imp_train.py with a PoolBank term, 10 mutants, 9 caught, 1 equivalent): bank not detached (DETACH); no FIFO cap (POOL_VALUE at step 65 of 100 and 4 of 7); W
+  ignored (POOL_VALUE W=2.5); no /GA scaling (POOL_VALUE); sum instead of mean (POOL_VALUE); the two classes swapped (POOL_VALUE); the current pair added to the bank before its own term
+  (POOL_VALUE step 0); the pair term perturbed with the pool off (OFF_VALUE against the 5fd0caa trainer, bit-identical required); the train-log key pool_terms missing (LOG). EQUIVALENT: the
+  pool branch entered with --pool-loss 0 (the term is multiplied by 0; caught only through OFF_STATS, which records a statistics list that must stay empty).
+- check_k7_items.py (--selftest on a synthetic world: a correct file passes, 41 mutants fail and the void outcome is accepted; the checker cannot recompute what the builder dropped, only what survived): a K2 item edited, two
+  swapped, one missing (PREFIX); publication date 2026-02, 2024-09-30, contradicting the NVD cache, a CVE absent from the cache (MONTHS); a side of 4000 chars, identical sides (LENGTH); an
+  M1 commit, a 7-character prefix of a VulSpot commit (COMMIT); an M1-dev / M1-test / VSP-T function planted, the same with other whitespace, a near copy at Jaccard >= 0.5, a held-out function
+  with snake_case identifiers rewritten camelCase (HASH / JACCARD, the last one JACCARD only); 41 pairs of one project, also spelled three ways (CAP); a long marker line on every V side
+  (CUE_LASTLINE); 299 pairs (COUNT); odd count, S before V (ADJACENT); missing key, duplicate id, wrong code_chars (SCHEMA); an unstripped comment (STRIP); stats that do not add up or are missing
+  (STATS); items file unpinned or wrongly pinned, K2 file changed (PIN); a release pairs.jsonl changed, m1_cases.json changed, an eleventh releases/ directory (M1_UNCHANGED); an items file next to a
+  void file, a void file claiming 400 pairs, neither file (VOID, FILE); the void outcome with 120 pairs is ACCEPTED.
+- check_k7_untouched.py (--selftest, temp repo): a one-byte edit of each listed file, the scorer staged with a change, the scorer deleted, an unlisted tracked file edited or deleted (UNLISTED),
+  an M1-test file under results/ at depth 1 and 2, the k6 branch moved, an unknown revision, a changed untracked data file (DATA pin). A change to an allowed file (ci_plan.py) and a new file are
+  correctly not flagged.
