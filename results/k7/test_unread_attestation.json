@@ -1,0 +1,298 @@
+{
+ "generated_at": "2026-12-02T19:53:09Z",
+ "command": "python make_attestation.py results/k7/test_unread_attestation.json (orchestrator workstation; scans over ssh to the box and Spark; GitHub run list via gh)",
+ "k7_head": "cdfb2069fc94de9cf5ea4c79b7feed8b30c07fcc",
+ "actor": "orchestrator (Claude Code session acting for the owner)",
+ "scans": [
+  {
+   "host": "box",
+   "root": "~/missions/k6_wt",
+   "find_m1test": {
+    "command": "find ~/missions/k6_wt -name '*m1test*' -not -path '*/.git/*' 2>/dev/null | sort",
+    "output": []
+   },
+   "content_scan_test_ids": {
+    "command": "grep -rIl --exclude-dir=.git --exclude-dir=.cache --exclude-dir=out --exclude-dir=.venv --include='*.json' --include='*.jsonl' --include='*.csv' --include='*.txt' -e 'm1:R2026-09' -e 'm1:R2026-10' ~/missions/k6_wt 2>/dev/null | sort",
+    "output": [
+     "~/missions/k6_wt/results/m1_cases.json",
+     "~/missions/k6_wt/results/m1_test_cases.json"
+    ]
+   },
+   "m1_test_cases_sha256": {
+    "command": "find ~/missions/k6_wt -name 'm1_test_cases.json' -not -path '*/.git/*' -exec sha256sum {} + 2>/dev/null | sort",
+    "output": [
+     "276b2c93539fad74a2e3734b6f78645cd2d76bb2251000bec0547c999585c232  ~/missions/k6_wt/results/m1_test_cases.json"
+    ]
+   }
+  },
+  {
+   "host": "box",
+   "root": "~/missions/k7_wt",
+   "find_m1test": {
+    "command": "find ~/missions/k7_wt -name '*m1test*' -not -path '*/.git/*' 2>/dev/null | sort",
+    "output": []
+   },
+   "content_scan_test_ids": {
+    "command": "grep -rIl --exclude-dir=.git --exclude-dir=.cache --exclude-dir=out --exclude-dir=.venv --include='*.json' --include='*.jsonl' --include='*.csv' --include='*.txt' -e 'm1:R2026-09' -e 'm1:R2026-10' ~/missions/k7_wt 2>/dev/null | sort",
+    "output": [
+     "~/missions/k7_wt/results/m1_cases.json",
+     "~/missions/k7_wt/results/m1_test_cases.json"
+    ]
+   },
+   "m1_test_cases_sha256": {
+    "command": "find ~/missions/k7_wt -name 'm1_test_cases.json' -not -path '*/.git/*' -exec sha256sum {} + 2>/dev/null | sort",
+    "output": [
+     "276b2c93539fad74a2e3734b6f78645cd2d76bb2251000bec0547c999585c232  ~/missions/k7_wt/results/m1_test_cases.json"
+    ]
+   }
+  },
+  {
+   "host": "box",
+   "root": "~/missions/k7i_wt",
+   "find_m1test": {
+    "command": "find ~/missions/k7i_wt -name '*m1test*' -not -path '*/.git/*' 2>/dev/null | sort",
+    "output": []
+   },
+   "content_scan_test_ids": {
+    "command": "grep -rIl --exclude-dir=.git --exclude-dir=.cache --exclude-dir=out --exclude-dir=.venv --include='*.json' --include='*.jsonl' --include='*.csv' --include='*.txt' -e 'm1:R2026-09' -e 'm1:R2026-10' ~/missions/k7i_wt 2>/dev/null | sort",
+    "output": [
+     "~/missions/k7i_wt/results/m1_cases.json",
+     "~/missions/k7i_wt/results/m1_test_cases.json"
+    ]
+   },
+   "m1_test_cases_sha256": {
+    "command": "find ~/missions/k7i_wt -name 'm1_test_cases.json' -not -path '*/.git/*' -exec sha256sum {} + 2>/dev/null | sort",
+    "output": [
+     "276b2c93539fad74a2e3734b6f78645cd2d76bb2251000bec0547c999585c232  ~/missions/k7i_wt/results/m1_test_cases.json"
+    ]
+   }
+  },
+  {
+   "host": "box",
+   "root": "~/missions/cyberdef-llm",
+   "find_m1test": {
+    "command": "find ~/missions/cyberdef-llm -name '*m1test*' -not -path '*/.git/*' 2>/dev/null | sort",
+    "output": []
+   },
+   "content_scan_test_ids": {
+    "command": "grep -rIl --exclude-dir=.git --exclude-dir=.cache --exclude-dir=out --exclude-dir=.venv --include='*.json' --include='*.jsonl' --include='*.csv' --include='*.txt' -e 'm1:R2026-09' -e 'm1:R2026-10' ~/missions/cyberdef-llm 2>/dev/null | sort",
+    "output": []
+   },
+   "m1_test_cases_sha256": {
+    "command": "find ~/missions/cyberdef-llm -name 'm1_test_cases.json' -not -path '*/.git/*' -exec sha256sum {} + 2>/dev/null | sort",
+    "output": []
+   }
+  },
+  {
+   "host": "spark",
+   "root": "~/cyberdef-lm",
+   "find_m1test": {
+    "command": "find ~/cyberdef-lm -name '*m1test*' -not -path '*/.git/*' 2>/dev/null | sort",
+    "output": []
+   },
+   "content_scan_test_ids": {
+    "command": "grep -rIl --exclude-dir=.git --exclude-dir=.cache --exclude-dir=out --exclude-dir=.venv --include='*.json' --include='*.jsonl' --include='*.csv' --include='*.txt' -e 'm1:R2026-09' -e 'm1:R2026-10' ~/cyberdef-lm 2>/dev/null | sort",
+    "output": [
+     "~/cyberdef-lm/results/m1_cases.json"
+    ]
+   },
+   "m1_test_cases_sha256": {
+    "command": "find ~/cyberdef-lm -name 'm1_test_cases.json' -not -path '*/.git/*' -exec sha256sum {} + 2>/dev/null | sort",
+    "output": []
+   }
+  },
+  {
+   "host": "spark",
+   "root": "~",
+   "find_m1test": {
+    "command": "find ~ -name '*m1test*' -not -path '*/.git/*' 2>/dev/null | sort",
+    "output": []
+   },
+   "content_scan_test_ids": {
+    "command": "grep -rIl --exclude-dir=.git --exclude-dir=.cache --exclude-dir=out --exclude-dir=dl72b --exclude-dir=cyberdef-llm --exclude-dir=.venv --include='*.json' --include='*.jsonl' --include='*.csv' --include='*.txt' -e 'm1:R2026-09' -e 'm1:R2026-10' ~ 2>/dev/null | sort",
+    "output": [
+     "~/cyberdef-lm/results/m1_cases.json"
+    ]
+   },
+   "m1_test_cases_sha256": {
+    "command": "find ~ -name 'm1_test_cases.json' -not -path '*/.git/*' -exec sha256sum {} + 2>/dev/null | sort",
+    "output": []
+   }
+  }
+ ],
+ "notes": [
+  "Spark holds results/m1_cases.json (full M1, test rows included); scripts/ci_plan.py refuses the full M1 set.",
+  "Spark holds no m1_test_cases.json; it is copied only after a committed round-7 gate decision.",
+  "Content scan covers *.json, *.jsonl, *.csv, *.txt outside .git, .cache, out and .venv; on Spark ~ also outside dl72b and cyberdef-llm (not used by this campaign)."
+ ],
+ "ci_root_of_trust": {
+  "spark_runner_env_keys": {
+   "command": "cut -d= -f1 ~/actions-runner-cyberdef/.env (names only, no values)",
+   "output": [
+    "LANG",
+    "CYBERDEF_PY",
+    "CYBERDEF_REPO"
+   ]
+  },
+  "spark_runner_env_has_CI_RAW_BASE": false,
+  "workflows_mention_CI_RAW_BASE": [],
+  "training_image": {
+   "command": "docker image inspect cyberdef-train:aarch64 --format '{{.Id}} {{.Created}}'",
+   "output": "sha256:b6ad5f6d4aeef3103c0c703671a1472c9f69ea32f424207a3693068c9abe6198 2026-11-16T11:20:24.228540858+11:00"
+  }
+ },
+ "github_runs_since_455daf1": {
+  "since": "2026-12-02T00:21:00Z",
+  "repo": "pallav0107/cyberdef-llm",
+  "workflows": "all",
+  "runs": [
+   {
+    "conclusion": "failure",
+    "createdAt": "2026-12-02T00:23:32Z",
+    "databaseId": 46778478882,
+    "displayTitle": "Spark \u00b7 test only \u00b7 Qwen/Qwen3.8-27B \u00b7 vsp_final_k4b_s2_r2",
+    "headBranch": "k6",
+    "headSha": "455daf193eb73b12b3bb0fcc9ecc438c8f08d3f9",
+    "workflowName": "Spark \u00b7 train + test",
+    "test_set_input": "M1 dev R2026-01..08 (round 6; base + 9 listed finals)",
+    "artifacts": []
+   },
+   {
+    "conclusion": "failure",
+    "createdAt": "2026-12-02T00:23:27Z",
+    "databaseId": 46778466304,
+    "displayTitle": "Spark \u00b7 test only \u00b7 Qwen/Qwen3.8-27B \u00b7 vsp_final_k4b_s1",
+    "headBranch": "k6",
+    "headSha": "455daf193eb73b12b3bb0fcc9ecc438c8f08d3f9",
+    "workflowName": "Spark \u00b7 train + test",
+    "test_set_input": "M1 dev R2026-01..08 (round 6; base + 9 listed finals)",
+    "artifacts": []
+   },
+   {
+    "conclusion": "failure",
+    "createdAt": "2026-12-02T00:23:22Z",
+    "databaseId": 46778452752,
+    "displayTitle": "Spark \u00b7 test only \u00b7 Qwen/Qwen3.8-27B \u00b7 vsp_final_k4b",
+    "headBranch": "k6",
+    "headSha": "455daf193eb73b12b3bb0fcc9ecc438c8f08d3f9",
+    "workflowName": "Spark \u00b7 train + test",
+    "test_set_input": "M1 dev R2026-01..08 (round 6; base + 9 listed finals)",
+    "artifacts": []
+   },
+   {
+    "conclusion": "failure",
+    "createdAt": "2026-12-02T00:23:16Z",
+    "databaseId": 46778439834,
+    "displayTitle": "Spark \u00b7 test only \u00b7 Qwen/Qwen3.8-27B \u00b7 vsp_sft_r2_s2",
+    "headBranch": "k6",
+    "headSha": "455daf193eb73b12b3bb0fcc9ecc438c8f08d3f9",
+    "workflowName": "Spark \u00b7 train + test",
+    "test_set_input": "M1 dev R2026-01..08 (round 6; base + 9 listed finals)",
+    "artifacts": []
+   },
+   {
+    "conclusion": "failure",
+    "createdAt": "2026-12-02T00:23:11Z",
+    "databaseId": 46778427735,
+    "displayTitle": "Spark \u00b7 test only \u00b7 Qwen/Qwen3.8-27B \u00b7 vsp_sft_r2_s1",
+    "headBranch": "k6",
+    "headSha": "455daf193eb73b12b3bb0fcc9ecc438c8f08d3f9",
+    "workflowName": "Spark \u00b7 train + test",
+    "test_set_input": "M1 dev R2026-01..08 (round 6; base + 9 listed finals)",
+    "artifacts": []
+   },
+   {
+    "conclusion": "failure",
+    "createdAt": "2026-12-02T00:23:06Z",
+    "databaseId": 46778415100,
+    "displayTitle": "Spark \u00b7 test only \u00b7 Qwen/Qwen3.8-27B \u00b7 vsp_sft_r2",
+    "headBranch": "k6",
+    "headSha": "455daf193eb73b12b3bb0fcc9ecc438c8f08d3f9",
+    "workflowName": "Spark \u00b7 train + test",
+    "test_set_input": "log unavailable (job ended during upload); the run id is bound by provenance ci.run_id to an M1-dev result file listed in results/k6/gate_manifest.json",
+    "artifacts": []
+   },
+   {
+    "conclusion": "failure",
+    "createdAt": "2026-12-02T00:23:00Z",
+    "databaseId": 46778399803,
+    "displayTitle": "Spark \u00b7 test only \u00b7 Qwen/Qwen3.8-27B \u00b7 vsp_sft_r1_s2",
+    "headBranch": "k6",
+    "headSha": "455daf193eb73b12b3bb0fcc9ecc438c8f08d3f9",
+    "workflowName": "Spark \u00b7 train + test",
+    "test_set_input": "M1 dev R2026-01..08 (round 6; base + 9 listed finals)",
+    "artifacts": []
+   },
+   {
+    "conclusion": "failure",
+    "createdAt": "2026-12-02T00:22:55Z",
+    "databaseId": 46778387445,
+    "displayTitle": "Spark \u00b7 test only \u00b7 Qwen/Qwen3.8-27B \u00b7 vsp_sft_r1_s1",
+    "headBranch": "k6",
+    "headSha": "455daf193eb73b12b3bb0fcc9ecc438c8f08d3f9",
+    "workflowName": "Spark \u00b7 train + test",
+    "test_set_input": "M1 dev R2026-01..08 (round 6; base + 9 listed finals)",
+    "artifacts": []
+   },
+   {
+    "conclusion": "success",
+    "createdAt": "2026-12-02T00:22:50Z",
+    "databaseId": 46778373236,
+    "displayTitle": "Spark \u00b7 test only \u00b7 Qwen/Qwen3.8-27B \u00b7 vsp_sft_r1",
+    "headBranch": "k6",
+    "headSha": "455daf193eb73b12b3bb0fcc9ecc438c8f08d3f9",
+    "workflowName": "Spark \u00b7 train + test",
+    "test_set_input": "M1 dev R2026-01..08 (round 6; base + 9 listed finals)",
+    "artifacts": [
+     "spark-46778373236"
+    ]
+   },
+   {
+    "conclusion": "success",
+    "createdAt": "2026-12-02T00:21:57Z",
+    "databaseId": 46778247666,
+    "displayTitle": "Spark \u00b7 test only \u00b7 Qwen/Qwen3.8-27B",
+    "headBranch": "k6",
+    "headSha": "455daf193eb73b12b3bb0fcc9ecc438c8f08d3f9",
+    "workflowName": "Spark \u00b7 train + test",
+    "test_set_input": "M1 dev R2026-01..08 (round 6; base + 9 listed finals)",
+    "artifacts": [
+     "spark-46778247666"
+    ]
+   }
+  ],
+  "refetch": "gh run list -R pallav0107/cyberdef-llm --limit 100 --json databaseId,createdAt,conclusion,workflowName,displayTitle,headBranch,headSha"
+ },
+ "exposure": [
+  {
+   "actor": "orchestrator",
+   "date": "2026-12-02",
+   "files": "results/ci_ev_*_m1dev.json (10 arms)",
+   "output": "per-arm AUROC recomputed once from per_case to verify the round-6 gate; equal to results/k6/gate_decision.json; nothing else computed (self-attested)"
+  },
+  {
+   "actor": "build engineers",
+   "date": "2026-12-03",
+   "files": "results/ci_ev_*_m1dev.json",
+   "output": "sha256 for k7_pins.json; scripts/imp_k7_gate.py --incumbent-check printed 'INC mean 0.7031 base 0.6036 length 0.5434'"
+  },
+  {
+   "actor": "round-6 descriptive-report checker",
+   "date": "2026-12-03",
+   "files": "results/m1_test_cases.json (metadata and code only)",
+   "output": "subset sizes 155 / 106 / 168, 43 duplicate-excluded pairs; no model score"
+  },
+  {
+   "actor": "T1 builder (1dd9432)",
+   "date": "2026-12-03",
+   "files": "M1-dev, M1-test, VSP-T code",
+   "output": "hash/Jaccard decontamination counts only; T1 void (64 < 300)"
+  },
+  {
+   "actor": "round-6 acceptance checkers",
+   "date": "2026-12-02",
+   "files": "M1-dev and M1-test rows",
+   "output": "model-free baseline AUROCs (length, lines, if_count, function_count, static_count); round-6 disclosure"
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "source": "~/missions/k7_build/build.log (scripts/imp_build_k7_items.py at k7-items 1dd9432), lines copied verbatim (home path written as ~)",
+ "window": [
+  "2024-10-01",
+  "2025-12-31"
+ ],
+ "cves_in_window_cpp_nonkernel_with_github_fix": 438,
+ "cves_count_source": "computed 2026-12-03 from the M1 pipeline's results/cves.json and cache_repos.json (non-rejected CVEs, NVD published in window, GitHub fix commit in a C/C++ repository other than torvalds/linux); repository cache coverage 1566/1566",
+ "floor": 300,
+ "void": true,
+ "added_pairs": 64,
+ "log_lines": [
+  "02:15:26 548 candidate fix commits in ('2024-10-01', '2025-12-31')",
+  "02:18:50 fetch {'commits': 548, 'fetched_or_cached': 548, 'not_fetched_cap': 0, 'status': {'commit_unavailable': 10, 'ok': 538}, 'fetch_seconds': 203, 'cap_seconds': 14400, 'cap_hit': False}",
+  "02:19:14 candidates 214 {'commit_not_ok': 10, 'duplicate_pair': 28, 'no_c_file_or_too_many_lines': 80, 'no_paired_function': 57, 'too_many_functions': 27, 'uncertain_label_rule': 473}",
+  "02:19:14 stats {'candidate_pairs': 214, 'drop_1_length_or_identical': 72, 'drop_2_commit': 73, 'drop_3_hash': 1, 'drop_4_jaccard': 4, 'drop_5_project_cap': 0, 'kept_pairs': 64}",
+  "02:19:14 VOID: 64 < 300 pairs; wrote ~/missions/k7i_wt/results/vsp_sft_k7t_void.json"
+ ]
+}
