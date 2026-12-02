@@ -3,5 +3,16 @@
  "results/m1_test_cases.json": "276b2c93539fad74a2e3734b6f78645cd2d76bb2251000bec0547c999585c232",
  "results/vsp_sft_items.json": "1b105c86f688b9ee6033fb3b19d51ab39d4c2cc29709ebdb0863824df07f714e",
  "results/vsp_sft_k2_items.json": "87b0516dc10ad259be2ed74370f92c5ad9a3ab1d553cecbbdf9f648d1bff23a5",
- "results/vsp_sft_k4b_items.json": "d0eb200c4bc3a16809b888f8975b522a95637b0ed86ba9015415c4226b3a650b"
+ "results/vsp_sft_k4b_items.json": "d0eb200c4bc3a16809b888f8975b522a95637b0ed86ba9015415c4226b3a650b",
+ "adapters": {
+  "vsp_sft_r1": "fef6dd4f7e7891dc4d53da86a99b3d044ce63b7ce497df1baddd2e490437a5dc",
+  "vsp_sft_r1_s1": "8807df8dc2001f2d8fb00ce4e33ed3682fa4157f91d1f4a9f416686dfe64ad87",
+  "vsp_sft_r1_s2": "8d16405a7e5b66bb11e685c9a52216e32cc35a2d9f29a5f2be8771afb9a21fe3",
+  "vsp_sft_r2": "f2a11993fd281023edcac929130d222da2104caf2cce54c2e8bca964337d60ce",
+  "vsp_sft_r2_s1": "8efb2030acbfdce00fd6c1f56b450c0940792843841c68c222e02a91980718f6",
+  "vsp_sft_r2_s2": "ac54e0576fe2b2faac770aeff4182471e1285b284ff8d3d7605de6892bda1fda",
+  "vsp_final_k4b": "0ee263b6600f820999ac89e996a4869e8d9d4c77c27a1fd156666afda8697217",
+  "vsp_final_k4b_s1": "fab5e4d4d9b82b0c76c5244e4f592c64a5c02fb3bff8a28cab338eac659c60bc",
+  "vsp_final_k4b_s2_r2": "17b76725dca2261cf60fd44029d454627f5f84dbb90334edfa04ed8140fdef23"
+ }
 }

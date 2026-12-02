@@ -44,6 +44,9 @@ k5_pin() {   # sha256 pinned for a round-5 file in acceptance/improve/k5_pins.js
 k6_pin() {   # sha256 pinned for a round-6 file in acceptance/improve/k6_pins.json ("" when absent)
   python3 -c "import json, sys; print(json.load(open('acceptance/improve/k6_pins.json')).get(sys.argv[1], ''))" "$1" 2>/dev/null
 }
+k6_adapter_pin() {   # sha256 pinned for an adapter's adapter_model.safetensors in acceptance/improve/k6_pins.json ("" when absent)
+  python3 -c "import json, sys; print((json.load(open('acceptance/improve/k6_pins.json')).get('adapters') or {}).get(sys.argv[1], ''))" "$1" 2>/dev/null
+}
 code_manifest() { { printf '%s\n' $CODE_FILES; ls src/cyberdef/*.py | grep -v -E '/(exec_harness|exec_oracle|feed)\.py$'; } \
                   | sort | while read -r f; do [ -f "$f" ] && sha256sum "$f" || echo "MISSING  $f"; done; }
 # Pre-registered CoT evaluation (as in the queue jobs P60/P61/P86): SC-CoT greedy generation with vLLM, 4096 tokens,
@@ -317,6 +320,14 @@ test)
     SFX=""   # an untrained base under the CoT scorer gets its own file name (17 Nov: the selective base overwrote it)
     if [ -z "$P_adapter_tag" ] && [ "$P_scorer" = cot ]; then SFX="-cot"; fi
     OUT="results/ci_ev_${P_adapter_tag:-$P_slug}${SFX}_${key}.json"
+    case "$key" in m1dev|m1test)   # round 6: the adapter scored here is the pinned one (a blank tag is the base model: nothing to pin)
+      if [ -n "$P_adapter_tag" ]; then
+        AH=$(sha256sum "out/imp_$P_adapter_tag/adapter_model.safetensors" 2>/dev/null | cut -c1-64 || true); AW=$(k6_adapter_pin "$P_adapter_tag" || true)
+        [ -n "$AW" ] && [ "$AH" = "$AW" ] || { echo "::error::adapter out/imp_$P_adapter_tag sha256 ${AH:0:16} does not match acceptance/improve/k6_pins.json adapters (${AW:0:16})"; exit 1; }
+      fi ;;
+    esac
+    if [ "$key" = m1test ] && [ -e "$OUT" ]; then   # M1-test is read once: a defect re-run moves the result aside by hand
+      echo "::error::$OUT already exists: M1-test is read once (a defect re-run needs the file moved aside by hand)"; exit 1; fi
     echo "::group::test $key ($P_scorer) -> $OUT"
     if [ "$P_scorer" = cot ]; then
       if [ "$MACHINE" = spark ]; then

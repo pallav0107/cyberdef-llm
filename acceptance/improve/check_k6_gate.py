@@ -19,6 +19,9 @@ THE GATE CONTRACT (this checker is the spec):
   seed AUROC > base AUROC AND winner mean > length AUROC (score len(code), best direction max(a, 1 - a)).
   Decision JSON: decision, winner, winner_adapters, families {F: {mean, seed_aurocs}}, base_auroc, length_auroc (best direction),
   reasons (a NO-GO names each failed condition with the word "mean", "base" or "length").
+  Round-6 hardening: every E also carries "run_id" (a string) that must equal its provenance ci.run_id; every provenance must have
+  inputs.scorer == "selective", git.dirty is False and git.ref == "refs/heads/k6". The decision JSON also records dev_cases_sha256 (the
+  sha of the cases file) and run_ids {"base": id, "F1": [3 ids], "F2": [...], "F3": [...]} (each entry's run_id, in manifest order).
   Refusals (exit 2): a path matching /vsp_?t|m1_test|m1_cases/i anywhere in the manifest inputs; a cases file with sha prefix 543c4346
   or the sha of m1_cases / m1_test / dev2 / dev3 under any name; a cases file that is not the pinned dev file; a family with != 3
   entries; an unknown or missing arm key; a non-blank base adapter; wrong / reordered adapters; provenance model / result_sha256 /
@@ -192,9 +195,29 @@ def near(a, b, tol=0.003):
     return isinstance(a, (int, float)) and abs(a - b) <= tol
 
 
+CUR = {}   # the manifest of the case being judged (set by case())
+
+
+def recorded_problem(dec):
+    mf, err = K.read_json(CUR["mf"])
+    if err:
+        return err
+    want_sha = K.sha256_file(mf["dev_cases"])
+    if dec.get("dev_cases_sha256") != want_sha:
+        return f"dev_cases_sha256 {dec.get('dev_cases_sha256')!r}, want {want_sha[:12]}..."
+    arms = mf["arms"]
+    want = {"base": arms["base"]["run_id"], **{f: [e["run_id"] for e in arms[f]] for f in ("F1", "F2", "F3")}}
+    if dec.get("run_ids") != want:
+        return f"run_ids {dec.get('run_ids')!r}, want each entry's run_id {want!r}"
+    return None
+
+
 def dec_problem(dec, decision, winner, mean, base, leff, words=()):
     if dec is None:
         return "no decision file written"
+    bad = recorded_problem(dec)
+    if bad:
+        return bad
     if dec.get("decision") != decision:
         return f"decision {dec.get('decision')!r}, want {decision!r}"
     if dec.get("winner") != winner:
@@ -239,6 +262,7 @@ def suite(lab, only=None):
             pre = None
             if isinstance(mf, tuple):
                 mf, pre = mf
+            CUR["mf"] = mf
             rc, so, se, dec, out = run(lab, mf, precreate=pre)
         except Skip as exc:
             print(f"note: {desc} skipped ({exc})", flush=True)
@@ -358,33 +382,66 @@ def suite(lab, only=None):
 
     def bad_adapter(mf, d):
         mf["arms"]["F3"][2]["adapter"] = K.REFUSED_ADAPTER
-        _reprov(mf["arms"]["F3"][2], inputs={"model": K.MODEL, "adapter": K.REFUSED_ADAPTER})
+        _reprov(mf["arms"]["F3"][2], inputs=K.prov_inputs(K.MODEL, K.REFUSED_ADAPTER))
     case("REFUSE_K4B_S2", "F3 third adapter is vsp_final_k4b_s2 (no _r2)", hook_arms(bad_adapter), 2)
 
     def s2_in_f1(mf, d):
         mf["arms"]["F1"][1]["adapter"] = K.REFUSED_ADAPTER
-        _reprov(mf["arms"]["F1"][1], inputs={"model": K.MODEL, "adapter": K.REFUSED_ADAPTER})
+        _reprov(mf["arms"]["F1"][1], inputs=K.prov_inputs(K.MODEL, K.REFUSED_ADAPTER))
     case("REFUSE_K4B_S2", "vsp_final_k4b_s2 in an F1 slot", hook_arms(s2_in_f1), 2)
     case("REFUSE_ORDER", "F3 adapters reordered", hook_arms(lambda mf, d: mf["arms"]["F3"].reverse()), 2)
     case("REFUSE_ADAPTER", "F2 first adapter renamed", hook_arms(lambda mf, d: mf["arms"]["F2"][0].update(adapter="vsp_sft_r2_x")), 2)
 
     def base_set(mf, d):
         mf["arms"]["base"]["adapter"] = "vsp_sft_r1"
-        _reprov(mf["arms"]["base"], inputs={"model": K.MODEL, "adapter": "vsp_sft_r1"})
+        _reprov(mf["arms"]["base"], inputs=K.prov_inputs(K.MODEL, "vsp_sft_r1"))
     case("REFUSE_BASE", "base adapter not blank", hook_arms(base_set), 2)
     case("REFUSE_COUNT", "F1 has 2 entries", hook_arms(lambda mf, d: mf["arms"]["F1"].pop()), 2)
     case("REFUSE_COUNT", "F2 has 4 entries", hook_arms(lambda mf, d: mf["arms"]["F2"].append(dict(mf["arms"]["F2"][0]))), 2)
     case("REFUSE_ARM", "unknown arm key F4", hook_arms(lambda mf, d: mf["arms"].update(F4=list(mf["arms"]["F1"]))), 2)
     case("REFUSE_ARM", "arm F3 missing", hook_arms(lambda mf, d: mf["arms"].pop("F3")), 2)
     case("REFUSE_MODEL", "one provenance names another model", lambda: build(lab, spec(lab), hook=lambda mf, d: _reprov(
-        mf["arms"]["F3"][0], inputs={"model": "Qwen/Qwen3.8-14B", "adapter": K.FAMILIES["F3"][0]})), 2)
+        mf["arms"]["F3"][0], inputs=K.prov_inputs("Qwen/Qwen3.8-14B", K.FAMILIES["F3"][0]))), 2)
     case("REFUSE_PROV_SHA", "a result edited after its provenance", lambda: build(lab, spec(lab), hook=lambda mf, d: _tamper(mf["arms"]["F3"][1])), 2)
     case("REFUSE_PROV_CASES", "a provenance names another cases sha", lambda: build(lab, spec(lab), hook=lambda mf, d: _reprov(
         mf["arms"]["F2"][2], cases_file_sha256="1" * 64)), 2)
     case("REFUSE_PROV_ADAPTER", "provenance adapter differs from the manifest adapter", lambda: build(lab, spec(lab), hook=lambda mf, d: _reprov(
-        mf["arms"]["F1"][0], inputs={"model": K.MODEL, "adapter": "vsp_sft_r2"})), 2)
+        mf["arms"]["F1"][0], inputs=K.prov_inputs(K.MODEL, "vsp_sft_r2"))), 2)
     case("REFUSE_PROV_ADAPTER", "base provenance carries an adapter", lambda: build(lab, spec(lab), hook=lambda mf, d: _reprov(
-        mf["arms"]["base"], inputs={"model": K.MODEL, "adapter": "vsp_sft_r1"})), 2)
+        mf["arms"]["base"], inputs=K.prov_inputs(K.MODEL, "vsp_sft_r1"))), 2)
+
+    def edit_prov(entry_of, fn):
+        def hook(mf, d):
+            e = entry_of(mf)
+            data = json.loads(Path(e["provenance"]).read_text())
+            fn(data, e)
+            Path(e["provenance"]).write_text(json.dumps(data), encoding="utf-8")
+        return lambda: build(lab, spec(lab), hook=hook)
+    f3 = lambda mf, i=0: mf["arms"]["F3"][i]  # noqa: E731
+    base_e = lambda mf: mf["arms"]["base"]  # noqa: E731
+    # round-6 hardening: scorer, git state, run id
+    case("REFUSE_SCORER", "a provenance with inputs.scorer zeroshot (F3 first seed)", edit_prov(f3, lambda d, e: d["inputs"].update(scorer="zeroshot")), 2)
+    case("REFUSE_SCORER", "the base provenance with inputs.scorer cot", edit_prov(base_e, lambda d, e: d["inputs"].update(scorer="cot")), 2)
+    case("REFUSE_SCORER", "a provenance without inputs.scorer", edit_prov(lambda mf: mf["arms"]["F1"][2], lambda d, e: d["inputs"].pop("scorer")), 2)
+    case("REFUSE_DIRTY", "a provenance with git.dirty true", edit_prov(lambda mf: f3(mf, 1), lambda d, e: d["git"].update(dirty=True)), 2)
+    case("REFUSE_DIRTY", "a provenance without git.dirty", edit_prov(lambda mf: mf["arms"]["F2"][0], lambda d, e: d["git"].pop("dirty")), 2)
+    case("REFUSE_DIRTY", "git.dirty is the string 'false' (must be the boolean False)", edit_prov(base_e, lambda d, e: d["git"].update(dirty="false")), 2)
+    case("REFUSE_DIRTY", "a provenance without a git block", edit_prov(lambda mf: f3(mf, 2), lambda d, e: d.pop("git")), 2)
+    for ref in ("refs/heads/main", "k6", "refs/heads/k6-wip", "refs/tags/k6", None):
+        case("REFUSE_REF", f"git.ref is {ref!r}", edit_prov(lambda mf: f3(mf, 2), lambda d, e, ref=ref: d["git"].update(ref=ref) if ref else d["git"].pop("ref")), 2)
+    case("REFUSE_RUNID", "an entry run_id differs from the provenance ci.run_id", lambda: build(lab, spec(lab), hook=lambda mf, d: f3(mf, 0).update(run_id="123")), 2)
+    case("REFUSE_RUNID", "the base entry run_id differs from the provenance", lambda: build(lab, spec(lab), hook=lambda mf, d: mf["arms"]["base"].update(
+        run_id=mf["arms"]["base"]["run_id"] + "0")), 2)
+    case("REFUSE_RUNID", "an entry without run_id", lambda: build(lab, spec(lab), hook=lambda mf, d: mf["arms"]["F2"][1].pop("run_id")), 2)
+    case("REFUSE_RUNID", "a provenance without ci.run_id", edit_prov(lambda mf: mf["arms"]["F1"][0], lambda d, e: d["ci"].pop("run_id")), 2)
+
+    def int_run_id(mf, d):   # entry and provenance agree, but the id is a number, not a string
+        e = mf["arms"]["F3"][0]
+        e["run_id"] = int(e["run_id"])
+        data = json.loads(Path(e["provenance"]).read_text())
+        data["ci"]["run_id"] = e["run_id"]
+        Path(e["provenance"]).write_text(json.dumps(data), encoding="utf-8")
+    case("REFUSE_RUNID", "run_id is an int in both the entry and the provenance (must be a string)", lambda: build(lab, spec(lab), hook=int_run_id), 2)
 
     def edit_rows(fn):
         def hook(mf, d):
@@ -591,6 +648,17 @@ def selftest():
         ("family size not checked", mut(("if not isinstance(arms[f], list) or len(arms[f]) != 3:  # THREE", "if False:")), "REFUSE_COUNT"),
         ("unknown arm keys accepted", mut(("if set(arms) - {\"base\", \"F1\", \"F2\", \"F3\"}:", "if False:")), "REFUSE_ARM"),
         ("NaN p_vuln accepted", mut(("or not math.isfinite(p)", "or False")), "REFUSE_NAN"),
+        ("provenance inputs.scorer not checked", mut(('if inp.get("scorer") != "selective":  # PROV_SCORER', "if False:")), "REFUSE_SCORER"),
+        ("provenance git.dirty not checked", mut(('if g.get("dirty") is not False:  # PROV_DIRTY', "if False:")), "REFUSE_DIRTY"),
+        ("git.dirty only falsy-checked", mut(('if g.get("dirty") is not False:  # PROV_DIRTY', 'if g.get("dirty"):')), "REFUSE_DIRTY"),
+        ("provenance git.ref not checked", mut(('if g.get("ref") != "refs/heads/k6":  # PROV_REF', "if False:")), "REFUSE_REF"),
+        ("git.ref matched by suffix", mut(('if g.get("ref") != "refs/heads/k6":  # PROV_REF', 'if not str(g.get("ref")).endswith("k6"):')), "REFUSE_REF"),
+        ("entry run_id not compared with the provenance", mut(('if ci.get("run_id") != entry["run_id"]:  # RUNID', "if False:")), "REFUSE_RUNID"),
+        ("entry run_id not required to be a string", mut(('if not isinstance(entry["run_id"], str):  # RUNID_TYPE', "if False:")), "REFUSE_RUNID"),
+        ("decision does not record dev_cases_sha256", mut(('"dev_cases_sha256": csha,  # REC_SHA', '"x": 0,')), "GO_F3"),
+        ("decision does not record the entries' run_ids", mut(
+            ('"run_ids": {"base": arms["base"]["run_id"], **{f: [e["run_id"] for e in arms[f]] for f in FAMILIES}}}  # REC_RUNIDS', '"x": 1}')),
+         "GO_F3"),
     ]
     runs = [("correct fixture gate", None, None)] + [(n, f, w) for n, f, w in mutants]
     try:

@@ -8,10 +8,11 @@ Exit 0 = GO, 3 = NO-GO, 2 = refusal (message on stderr, never a traceback). --ou
 left untouched; a refusal writes no --out. Acceptance: acceptance/improve/check_k6_gate.py.
 
 Manifest: {"dev_cases": path, "arms": {"base": E, "F1": [E, E, E], "F2": [E, E, E], "F3": [E, E, E]}}, E = {"result", "provenance",
-"adapter"}. Families, in this order: F1 vsp_sft_r1, vsp_sft_r1_s1, vsp_sft_r1_s2 | F2 vsp_sft_r2, vsp_sft_r2_s1, vsp_sft_r2_s2 |
+"adapter", "run_id"}. Families, in this order: F1 vsp_sft_r1, vsp_sft_r1_s1, vsp_sft_r1_s2 | F2 vsp_sft_r2, vsp_sft_r2_s1, vsp_sft_r2_s2 |
 F3 vsp_final_k4b, vsp_final_k4b_s1, vsp_final_k4b_s2_r2. The adapter vsp_final_k4b_s2 is refused anywhere. The base adapter is "".
-Every provenance: inputs.model Qwen/Qwen3.8-27B, result_sha256 = sha256(result file), cases_file_sha256 = the pinned dev sha,
-inputs.adapter = the manifest adapter. AUROC is recomputed from per_case (ties 0.5, positive = VULNERABLE); headline fields are ignored.
+Every provenance: inputs.model Qwen/Qwen3.8-27B, inputs.scorer "selective", git.dirty False, git.ref "refs/heads/k6", ci.run_id = the
+entry's run_id (a string), result_sha256 = sha256(result file), cases_file_sha256 = the pinned dev sha, inputs.adapter = the manifest
+adapter. The decision records dev_cases_sha256 and run_ids {"base": id, "F1": [3 ids], "F2": [..], "F3": [..]}. AUROC is recomputed from per_case (ties 0.5, positive = VULNERABLE); headline fields are ignored.
 The pinned dev sha is <script dir>/../acceptance/improve/k6_pins.json["results/m1_dev_cases.json"].
 
 Rule: family mean = mean of its 3 seed AUROCs; winner = highest mean (ties F3 > F2 > F1). GO iff winner mean >= 0.70 AND every winner seed
@@ -100,8 +101,8 @@ def auroc(pos, neg):
 
 
 def scores(entry, cases, want_adapter, pin):
-    if not isinstance(entry, dict) or any(k not in entry for k in ("result", "provenance", "adapter")):
-        raise Refused("an entry lacks result / provenance / adapter")
+    if not isinstance(entry, dict) or any(k not in entry for k in ("result", "provenance", "adapter", "run_id")):
+        raise Refused("an entry lacks result / provenance / adapter / run_id")
     check_name(entry["result"])
     check_name(entry["provenance"])
     if entry["adapter"] != want_adapter:
@@ -118,6 +119,18 @@ def scores(entry, cases, want_adapter, pin):
         raise Refused("provenance model is not " + MODEL)
     if inp.get("adapter") != entry["adapter"]:
         raise Refused("provenance adapter differs from the manifest adapter")
+    if inp.get("scorer") != "selective":
+        raise Refused("provenance inputs.scorer is not selective")
+    git = prov.get("git") if isinstance(prov.get("git"), dict) else {}
+    if git.get("dirty") is not False:
+        raise Refused("provenance git.dirty is not False (the run came from a dirty tree, or the field is missing)")
+    if git.get("ref") != "refs/heads/k6":
+        raise Refused("provenance git.ref is not refs/heads/k6")
+    ci = prov.get("ci") if isinstance(prov.get("ci"), dict) else {}
+    if not isinstance(entry["run_id"], str):
+        raise Refused("an entry run_id is not a string")
+    if ci.get("run_id") != entry["run_id"]:
+        raise Refused("the entry run_id differs from the provenance ci.run_id")
     res = load(entry["result"])
     pc = res.get("per_case") if isinstance(res, dict) else None
     if not isinstance(pc, list):
@@ -191,7 +204,8 @@ def decide(m, out, pins=PINS, forbidden=None):
     if not w["mean"] > leff:
         reasons.append(f"winner mean AUROC {w['mean']:.4f} is not above the length baseline AUROC {leff:.4f}")
     dec = {"decision": "NO-GO" if reasons else "GO", "winner": best, "winner_adapters": list(FAMILIES[best]), "families": fam,
-           "base_auroc": base_auc, "length_auroc": leff, "reasons": reasons, "dev_cases_sha256": csha}
+           "base_auroc": base_auc, "length_auroc": leff, "reasons": reasons, "dev_cases_sha256": csha,
+           "run_ids": {"base": arms["base"]["run_id"], **{f: [e["run_id"] for e in arms[f]] for f in FAMILIES}}}
     if out:
         try:
             with open(out, "x", encoding="utf-8", newline="\n") as fh:
@@ -224,11 +238,13 @@ def _selftest():
                      "p_vuln": rnd.random() + (signal if c["label"] == "VULNERABLE" else 0.0)} for c in cases]
             res, prov = td / f"{stem}_res.json", td / f"{stem}_prov.json"
             res.write_text(json.dumps({"auroc": 0.999, "per_case": rows}), encoding="utf-8")
-            prov.write_text(json.dumps({"result_sha256": sha(res), "cases_file_sha256": sha(dev),
-                                        "inputs": {"model": MODEL, "adapter": adapter}}), encoding="utf-8")
+            rid = str(1000 + len(stem) * 7 + len(bad))
+            prov.write_text(json.dumps({"result_sha256": sha(res), "cases_file_sha256": sha(dev), "ci": {"run_id": rid},
+                                        "git": {"dirty": False, "ref": "refs/heads/k6"},
+                                        "inputs": {"model": MODEL, "adapter": adapter, "scorer": "selective"}}), encoding="utf-8")
             if tamper:
                 res.write_text(res.read_text() + " ", encoding="utf-8")
-            return {"result": str(res), "provenance": str(prov), "adapter": adapter}
+            return {"result": str(res), "provenance": str(prov), "adapter": adapter, "run_id": rid}
 
         def manifest(sig, base_sig=0.0):
             arms = {"base": entry("base", "", base_sig)}
@@ -263,6 +279,15 @@ def _selftest():
         m = manifest(strong)
         m["dev_cases"] = str(td / "m1_test_cases.json")
         trial("a forbidden cases path -> refusal", m, 2)
+        for what, mod in (("a dirty tree", lambda d: d["git"].update(dirty=True)), ("another ref", lambda d: d["git"].update(ref="refs/heads/main")),
+                          ("the zero-shot scorer", lambda d: d["inputs"].update(scorer="zeroshot")),
+                          ("another run id", lambda d: d["ci"].update(run_id="0"))):
+            m = manifest(strong)
+            pth = Path(m["arms"]["F3"][1]["provenance"])
+            d = json.loads(pth.read_text(encoding="utf-8"))
+            mod(d)
+            pth.write_text(json.dumps(d), encoding="utf-8")
+            trial(f"a provenance with {what} -> refusal", m, 2)
         m = manifest(strong)
         out = td / "once.json"
         out.write_text("KEEP", encoding="utf-8")

@@ -22,12 +22,26 @@ Asserted (one failure line each):
              blank or in its winner_adapters; refused for a missing / NO-GO / malformed / untracked / modified / staged-only decision and
              for a tag outside winner_adapters (including another family's adapter).
   UNCHANGED  a battery of round-5 and earlier rules (pilot tags on VSP-T, finals on dev2, d3 pilot on dev3, K5d final needs its gate).
+Round-6 hardening, also asserted here:
+  R1_*       any run naming m1dev or m1test (the test set, whatever the steps) is refused unless MODEL == Qwen/Qwen3.8-27B and the scorer is
+             selective (SCORER not zero-shot); other sets keep accepting other models. COMMENT: the comment on K6_REFUSED_TAG reads
+             "orphan of attempt-5 run 45821835827 (network outage 27 Nov: trained, never tested); superseded by vsp_final_k4b_s2_r2
+             (run 45941994411)".
+  PINS_*     acceptance/improve/k6_pins.json keeps its five file pins and gains "adapters": exactly the sha256 of out/imp_<tag>/
+             adapter_model.safetensors for each of the 9 listed adapters.
+  STEP_*     scripts/ci_step.sh (bash -n clean; run in a temp repo up to its first refusal, never past it into a model): in the test step, for
+             the set m1dev or m1test and a NON-BLANK adapter tag, sha256(out/imp_<tag>/adapter_model.safetensors) must equal
+             k6_pins.json adapters[tag], else ::error:: and exit 1 (a blank tag has no adapter to pin); for the set m1test, an existing
+             results/ci_ev_<tag or slug>_m1test.json is refused (exit 1, the file untouched: M1-test is read once; a defect re-run moves
+             the file aside by hand); m1dev is never refused for an existing result and other sets carry neither rule.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -47,6 +61,9 @@ VSPT_SET = "VSP-T real-world fix pairs (VSP-T, CASTLE, PrimeVul 300)"
 DEV2_SET = "VSP dev2 split (K4 pilots only; never VSP-T)"
 DEV3_SET = "VSP dev3 split (attempt-6 confirmation; d3 pilots only)"
 MODEL = "Qwen/Qwen3.8-27B"
+BASE_STEP_REV = "1d04014"   # the build whose ci_step.sh the STEP selftest patches (the live file is never touched)
+REFUSED_COMMENT = ("orphan of attempt-5 run 45821835827 (network outage 27 Nov: trained, never tested); "
+                   "superseded by vsp_final_k4b_s2_r2 (run 45941994411)")
 K4B_FINAL = "VSP-SFT K4b final: K4 final + diff-site target"
 K1_FINAL = "VSP-SFT K1 final: pair-contrastive length-balanced"
 DUMP = ("import json,sys; sys.path.insert(0,'scripts'); import ci_plan as c; "
@@ -119,8 +136,13 @@ def run(scripts_dir, only=None):
     for k, f in (("m1dev", "results/m1_dev_cases.json"), ("m1test", "results/m1_test_cases.json"), ("m1", "results/m1_cases.json")):
         if d["SET_FILES"].get(k) != f:
             fail("CONST", f"SET_FILES[{k!r}] is {d['SET_FILES'].get(k)!r}, want {f!r}")
+    refused_lines = [ln for ln in src.read_text(encoding="utf-8").splitlines() if ln.startswith("K6_REFUSED_TAG")]
+    comment_bad = not refused_lines or ("# " + REFUSED_COMMENT) not in refused_lines[0]
+    comment_msg = f"the K6_REFUSED_TAG line does not carry the comment '# {REFUSED_COMMENT}': {refused_lines[:1]}"
     if F:
         return F
+    if comment_bad and (not only or "COMMENT".startswith(only)):
+        fail("COMMENT", comment_msg)
 
     def case(label, expect_ok, gate=None, mode="committed", needle=None, must=None, winners=None, **env):
         code = label.split(":")[0]
@@ -157,6 +179,25 @@ def run(scripts_dir, only=None):
     case("REFUSE_M1FULL: a vsp_final_k4b tag on the full M1 set", False, **test("vsp_final_k4b_x", M1_SET))
     case("REFUSE_M1FULL: a listed adapter on the full M1 set", False, **test("vsp_sft_r1", M1_SET))
     case("REFUSE_M1FULL: train only naming the full M1 set", False, STEPS="train only", TAG="vsp_final_k4b_x", DATA=K4B_FINAL, TEST_SET=M1_SET)
+    # --- R1: m1dev / m1test only with the 27B model and the selective scorer
+    other = "Qwen/Qwen3.8-14B"
+    case("REFUSE_R1_MODEL: m1dev, the base model with another model", False, **test("", DEV_SET, MODEL=other))
+    case("REFUSE_R1_MODEL: m1dev, a listed adapter with another model", False, **test("vsp_sft_r1", DEV_SET, MODEL=other))
+    case("REFUSE_R1_MODEL: m1dev with no model at all", False, **test("", DEV_SET, MODEL=""))
+    case("REFUSE_R1_MODEL: m1test (GO decision), the base model with another model", False, "GO", **test("", TEST_SET, MODEL=other))
+    case("REFUSE_R1_MODEL: m1test (GO decision), a winner adapter with another model", False, "GO", **test("vsp_final_k4b", TEST_SET, MODEL=other))
+    case("REFUSE_R1_MODEL: m1test (GO decision) with no model at all", False, "GO", **test("", TEST_SET, MODEL=""))
+    case("REFUSE_R1_SCORER: m1dev, the base model scored zero-shot", False, **test("", DEV_SET, SCORER="zero-shot (Ollama)"))
+    case("REFUSE_R1_SCORER: m1dev, a listed adapter scored zero-shot", False, **test("vsp_sft_r2_s1", DEV_SET, SCORER="zeroshot"))
+    case("REFUSE_R1_SCORER: m1test (GO decision), the base model scored zero-shot", False, "GO", **test("", TEST_SET, SCORER="zero-shot"))
+    case("REFUSE_R1_SCORER: m1test (GO decision), a winner adapter scored zero-shot", False, "GO", **test("vsp_final_k4b_s1", TEST_SET, SCORER="zeroshot"))
+    case("ALLOW_R1: m1dev with the 27B model and the selective scorer named explicitly", True, must=dev_m, **test("vsp_sft_r1", DEV_SET, SCORER="selective"))
+    case("ALLOW_R1: m1test (GO decision) with the 27B model and the selective scorer named explicitly", True, "GO", must=test_m,
+         **test("vsp_final_k4b", TEST_SET, SCORER="selective"))
+    case("UNCHANGED_MODEL: the base model on dev2 may still use another model", True, must="vspdev2=results/vsp_dev2_cases.json",
+         **test("", DEV2_SET, MODEL=other))
+    case("UNCHANGED_SCORER: the base model on dev2 may still be scored zero-shot", True, must="vspdev2=results/vsp_dev2_cases.json",
+         **test("", DEV2_SET, SCORER="zero-shot"))
     # --- m1test: the committed GO decision and its winner
     case("REFUSE_M1TEST_GATE: no decision file", False, **test("", TEST_SET))
     case("REFUSE_M1TEST_GATE: NO-GO decision (committed)", False, "NO-GO", **test("", TEST_SET))
@@ -189,6 +230,176 @@ def run(scripts_dir, only=None):
     return F
 
 
+
+# ------------------------------------------------------------------ k6_pins.json: the nine adapter pins
+def pins_fail(path):
+    obj, err = K.read_json(path)
+    if err:
+        return [("PINS_FILE", err)]
+    if not isinstance(obj, dict):
+        return [("PINS_FILE", f"{path} is not a JSON object")]
+    F = []
+    for key in K.TRAIN_KEYS + [K.DEV_KEY, K.TEST_KEY]:
+        v = obj.get(key)
+        if not (isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v)):
+            F.append(("PINS_FLAT", f"the file pin {key} is missing or not a sha256 ({v!r})"))
+    ad = obj.get("adapters")
+    if not isinstance(ad, dict):
+        return F + [("PINS_ADAPTERS", f"no \"adapters\" object (got {type(ad).__name__})")]
+    for tag, sha in K.ADAPTER_SHAS.items():
+        if ad.get(tag) != sha:
+            F.append(("PINS_ADAPTERS", f"adapters[{tag!r}] is {str(ad.get(tag))[:16]!r}, want {sha[:16]}..."))
+    extra = sorted(set(ad) - set(K.ADAPTER_SHAS))
+    if extra:
+        F.append(("PINS_ADAPTERS", f"adapters names more than the 9 listed adapters: {extra}"))
+    return F
+
+
+# ------------------------------------------------------------------ scripts/ci_step.sh: the test-step guards (run until the first refusal, never into a model)
+GUARD = r"""    case "$key" in m1dev|m1test)   # round 6: the adapter scored here is the pinned one (a blank tag is the base model: nothing to pin)
+      if [ -n "$P_adapter_tag" ]; then
+        AH=$(sha256sum "out/imp_$P_adapter_tag/adapter_model.safetensors" 2>/dev/null | cut -c1-64 || true); AW=$(k6_adapter_pin "$P_adapter_tag" || true)
+        [ -n "$AW" ] && [ "$AH" = "$AW" ] || { echo "::error::adapter out/imp_$P_adapter_tag sha256 ${AH:0:16} does not match acceptance/improve/k6_pins.json adapters (${AW:0:16})"; exit 1; }
+      fi ;;
+    esac
+    if [ "$key" = m1test ] && [ -e "$OUT" ]; then   # M1-test is read once: a defect re-run moves the result aside by hand
+      echo "::error::$OUT already exists: M1-test is read once (a defect re-run needs the file moved aside by hand)"; exit 1; fi
+"""
+HELPER = r"""k6_adapter_pin() {   # sha256 pinned for an adapter's adapter_model.safetensors in acceptance/improve/k6_pins.json ("" when absent)
+  python3 -c "import json, sys; print((json.load(open('acceptance/improve/k6_pins.json')).get('adapters') or {}).get(sys.argv[1], ''))" "$1" 2>/dev/null
+}
+"""
+OUT_LINE = '    OUT="results/ci_ev_${P_adapter_tag:-$P_slug}${SFX}_${key}.json"\n'
+PIN_FN_END = "code_manifest() {"
+
+
+def base_step_text():
+    return subprocess.run(["git", "-C", str(ROOT), "show", f"{BASE_STEP_REV}:scripts/ci_step.sh"], capture_output=True, text=True, check=True).stdout
+
+
+def patched_step(dst, drop=()):
+    d = set(drop)
+    g = GUARD
+    if "adapter" in d:
+        g = g.replace('[ -n "$AW" ] && [ "$AH" = "$AW" ] || { echo', 'true || { echo')
+    if "adapter_dev_only" in d:
+        g = g.replace('case "$key" in m1dev|m1test)', 'case "$key" in m1dev)')
+    if "adapter_blank" in d:
+        g = g.replace('if [ -n "$P_adapter_tag" ]; then', 'if true; then')
+    if "adapter_empty_ok" in d:
+        g = g.replace('[ -n "$AW" ] && [ "$AH" = "$AW" ] || {', '[ "$AH" = "$AW" ] || {')
+    if "once" in d:
+        g = g.replace('if [ "$key" = m1test ] && [ -e "$OUT" ]; then', 'if false; then')
+    if "once_dev" in d:
+        g = g.replace('if [ "$key" = m1test ] && [ -e "$OUT" ]; then', 'if [ "$key" != vspdev2 ] && [ -e "$OUT" ]; then')
+    if "once_tag" in d:
+        g = g.replace('if [ "$key" = m1test ] && [ -e "$OUT" ]; then', 'if [ "$key" = m1test ] && [ -n "$P_adapter_tag" ] && [ -e "$OUT" ]; then')
+    if "once_overwrite" in d:
+        g = g.replace('exit 1; fi\n', ': > "$OUT"; exit 1; fi\n')
+    t = K.mutate(base_step_text(), OUT_LINE, OUT_LINE + g)
+    t = K.mutate(t, PIN_FN_END, HELPER + PIN_FN_END)
+    Path(dst).parent.mkdir(parents=True, exist_ok=True)
+    Path(dst).write_text(t, encoding="utf-8", newline="\n")
+
+
+def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None):
+    """run `ci_step.sh test` in a temp repo; (exit code, output, the existing result's bytes afterwards or None).
+    adapter: ok (matches the pin) | bad (other bytes) | absent; existing: tag whose result file already exists ('' = the slug's)."""
+    t = K.tmpdir("k6step_")
+    try:
+        good = b"adapter-weights"
+        cases_rel = {"m1dev": "results/m1_dev_cases.json", "m1test": "results/m1_test_cases.json", "vspdev2": "results/vsp_dev2_cases.json"}[key]
+        K.put(t / "scripts/ci_step.sh", Path(script).read_text(encoding="utf-8"))
+        (t / cases_rel).parent.mkdir(parents=True, exist_ok=True)
+        (t / "results/m1_dev_cases.json").write_bytes(b"dev")
+        (t / "results/m1_test_cases.json").write_bytes(b"test")
+        (t / "results/vsp_dev2_cases.json").write_bytes(b"dev2")
+        pins = {K.DEV_KEY: hashlib.sha256(b"dev").hexdigest(), K.TEST_KEY: hashlib.sha256(b"test").hexdigest(),
+                "adapters": {tag: hashlib.sha256(good).hexdigest()} if (pinned and tag) else {}}
+        K.write_json(t / K.PINS_REL, pins)
+        if tag and adapter != "absent":
+            a = t / "out" / f"imp_{tag}" / "adapter_model.safetensors"
+            a.parent.mkdir(parents=True)
+            a.write_bytes(good if adapter == "ok" else b"tampered")
+        slug = "qwen3.8-27b"
+        rt = t / "rt"
+        rt.mkdir()
+        (rt / "cyberdef_plan.env").write_text(
+            f"P_test_sets={key}={cases_rel}\nP_adapter_tag={tag}\nP_scorer=selective\nP_slug={slug}\nP_model=Qwen/Qwen3.8-27B\nP_train=false\n"
+            f"P_test=true\nP_params_b=27\nP_train_warn=\nP_bank=false\n", encoding="utf-8")
+        res = None
+        if existing is not None:
+            res = t / "results" / f"ci_ev_{existing or slug}_{key}.json"
+            res.write_bytes(b"EXISTING")
+        env = {k: v for k, v in os.environ.items() if k not in ("P_adapter_tag", "P_test_sets")}
+        env.update({"MACHINE": "spark", "CYBERDEF_REPO": str(t), "RUNNER_TEMP": str(rt), "GITHUB_STEP_SUMMARY": "/dev/null",
+                    "CYBERDEF_PY": "/bin/false", "GITHUB_RUN_ID": "1"})
+        p = subprocess.run(["bash", str(t / "scripts/ci_step.sh"), "test"], cwd=t, env=env, capture_output=True, text=True, timeout=120)
+        return p.returncode, p.stdout + p.stderr, (res.read_bytes() if res is not None and res.exists() else None)
+    finally:
+        K.rm(t)
+
+
+def step_fail(path, only=None):
+    p = Path(path)
+    if not p.is_file():
+        return [("STEP_FILE", f"{p} does not exist")]
+    r = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)
+    if r.returncode:
+        return [("STEP_SYNTAX", f"bash -n {p.name}: {r.stderr.strip()[-160:]}")]
+    F = []
+    text = p.read_text(encoding="utf-8")
+    for needle in ("k6_pins.json", "adapters", "adapter_model.safetensors", "m1test", "m1dev"):
+        if needle not in text:
+            F.append(("STEP_STATIC", f"ci_step.sh does not mention {needle!r}"))
+    good = "vsp_final_k4b"
+
+    def adapter_refused(out):
+        return any("::error::" in ln and "adapter" in ln.lower() and "sha256" in ln.lower() for ln in out.splitlines())
+
+    def once_refused(out):
+        return any("::error::" in ln and "already exist" in ln.lower() for ln in out.splitlines())
+
+    def case(code, desc, key, tag, want, **kw):
+        """want: 'adapter' (refused, exit 1) | 'once' (refused, exit 1, the file untouched) | 'pass' (neither refusal)."""
+        if only and not code.startswith(only):
+            return
+        try:
+            rc, out, kept = step_world(p, key, tag, **kw)
+        except Exception as exc:
+            F.append((code, f"{desc}: checker error {type(exc).__name__}: {exc}"))
+            return
+        ar, orf = adapter_refused(out), once_refused(out)
+        tail = out.strip()[-110:].replace("\n", " | ")
+        if want == "adapter" and not (ar and rc == 1):
+            F.append((code, f"{desc}: expected the adapter refusal (::error:: ... adapter sha256, exit 1), got exit {rc}: {tail}"))
+        elif want == "once" and not (orf and rc == 1 and kept == b"EXISTING"):
+            F.append((code, f"{desc}: expected the read-once refusal (::error:: ... already exists, exit 1, file untouched), got exit {rc}, kept={kept!r}: {tail}"))
+        elif want == "pass" and (ar or orf):
+            F.append((code, f"{desc}: refused although it must pass this guard: {tail}"))
+        elif want == "pass" and "Traceback" in out:
+            F.append((code, f"{desc}: a traceback: {tail}"))
+    case("STEP_ADAPTER_OK", "m1dev, an adapter that matches its pin", "m1dev", good, "pass")
+    case("STEP_ADAPTER_OK", "m1test, an adapter that matches its pin", "m1test", good, "pass")
+    case("STEP_ADAPTER_BAD", "m1dev, an adapter whose bytes differ from the pin", "m1dev", good, "adapter", adapter="bad")
+    case("STEP_ADAPTER_BAD", "m1test, an adapter whose bytes differ from the pin", "m1test", good, "adapter", adapter="bad")
+    case("STEP_ADAPTER_ABSENT", "m1dev, the adapter file is missing (pin present)", "m1dev", good, "adapter", adapter="absent")
+    case("STEP_ADAPTER_UNPINNED", "m1dev, an adapter with no pin", "m1dev", good, "adapter", pinned=False)
+    case("STEP_ADAPTER_UNPINNED", "m1test, an adapter with no pin and no file (two empty strings must not compare equal)", "m1test", good, "adapter",
+         pinned=False, adapter="absent")
+    case("STEP_ADAPTER_BLANK", "m1dev with a blank tag (the base model) has no adapter to pin", "m1dev", "", "pass")
+    case("STEP_ADAPTER_BLANK", "m1test with a blank tag has no adapter to pin", "m1test", "", "pass")
+    case("STEP_ADAPTER_OTHERSET", "another set (vspdev2) with a bad adapter is not subject to the k6 pin", "vspdev2", good, "pass", adapter="bad")
+    case("STEP_ONCE", "m1test, the result file of the tag already exists", "m1test", good, "once", existing=good)
+    case("STEP_ONCE", "m1test, blank tag: the base model's result file already exists", "m1test", "", "once", existing="")
+    case("STEP_ONCE_FRESH", "m1test, no result file yet", "m1test", good, "pass")
+    case("STEP_ONCE_FRESH", "m1test, only another tag's result file exists", "m1test", good, "pass", existing="vsp_sft_r1")
+    case("STEP_ONCE_DEV", "m1dev may be re-run: an existing m1dev result is not refused", "m1dev", good, "pass", existing=good)
+    case("STEP_ONCE_DEV", "m1dev, blank tag, existing result", "m1dev", "", "pass", existing="")
+    case("STEP_ONCE_OTHERSET", "another set's existing result is not refused", "vspdev2", good, "pass", existing=good)
+    return F
+
+
 # ------------------------------------------------------------------ selftest
 CONSTS = '''# round 6 (fixture)
 M1_DEV_SET = "M1 dev R2026-01..08 (round 6; base + 9 listed finals)"
@@ -196,7 +407,7 @@ M1_TEST_SET = "M1 test R2026-09..10 (round 6; only after the committed dev GO)"
 K6_GATE_DECISION = "results/k6/gate_decision.json"
 K6_ADAPTERS = ("vsp_sft_r1", "vsp_sft_r1_s1", "vsp_sft_r1_s2", "vsp_sft_r2", "vsp_sft_r2_s1", "vsp_sft_r2_s2",
                "vsp_final_k4b", "vsp_final_k4b_s1", "vsp_final_k4b_s2_r2")
-K6_REFUSED_TAG = "vsp_final_k4b_s2"
+K6_REFUSED_TAG = "vsp_final_k4b_s2"   # orphan of attempt-5 run 45821835827 (network outage 27 Nov: trained, never tested); superseded by vsp_final_k4b_s2_r2 (run 45941994411)
 '''
 
 
@@ -210,6 +421,12 @@ def k6_rules(drop):
         s += f'    if {cond} and train:\n        raise SystemExit("plan: no training run may name m1dev / m1test")\n'
     if "s2" not in d:
         s += '    if (k6dev or k6test) and tag == K6_REFUSED_TAG:\n        raise SystemExit("plan: vsp_final_k4b_s2 is refused")\n'
+    if "model" not in d:
+        cond = "k6dev" if "model_test" in d else "(k6dev or k6test)"
+        s += f'    if {cond} and model != "Qwen/Qwen3.8-27B":\n        raise SystemExit("plan: m1dev / m1test need the 27B model")\n'
+    if "scorer" not in d:
+        cond = "k6dev" if "scorer_test" in d else "(k6dev or k6test)"
+        s += f'    if {cond} and scorer != "selective":\n        raise SystemExit("plan: m1dev / m1test need the selective scorer")\n'
     if "devtag" not in d:
         cond = ('not tag.startswith(("vsp_sft_r1", "vsp_sft_r2", "vsp_final_k4b"))' if "devprefix" in d else "tag not in K6_ADAPTERS")
         s += f'    if k6dev and tag and {cond}:\n        raise SystemExit(f"plan: tag {{tag}} is not a listed adapter")\n'
@@ -267,6 +484,10 @@ def selftest():
              ("mutant: the decision need not be tracked", ("tracked",), "REFUSE_M1TEST_GATE"),
              ("mutant: the decision may differ from HEAD", ("clean",), "REFUSE_M1TEST_GATE"),
              ("mutant: any tag on m1test", ("testtag",), "REFUSE_M1TEST_TAG"),
+             ("mutant: any model on m1dev / m1test", ("model",), "REFUSE_R1_MODEL"),
+             ("mutant: the model is checked on m1dev only", ("model_test",), "REFUSE_R1_MODEL"),
+             ("mutant: any scorer on m1dev / m1test", ("scorer",), "REFUSE_R1_SCORER"),
+             ("mutant: the scorer is checked on m1dev only", ("scorer_test",), "REFUSE_R1_SCORER"),
              ("unmodified e064d2e ci_plan.py (target not built yet)", ("unmodified",), "CONST")]
     try:
         for i, (name, drop, want) in enumerate(cases):
@@ -286,6 +507,55 @@ def selftest():
                     print(f"       {c}: {m}")
             if not ok:
                 bad.append(name)
+        # --- k6_pins.json adapters
+        flat = {k: hashlib.sha256(k.encode()).hexdigest() for k in K.TRAIN_KEYS + [K.DEV_KEY, K.TEST_KEY]}
+
+        def pins_case(name, want, mod):
+            obj = {**flat, "adapters": dict(K.ADAPTER_SHAS)}
+            obj = mod(obj) or obj
+            f = tmp / f"pins_{abs(hash(name)) % 10**8}.json"
+            K.write_json(f, obj)
+            codes = {c for c, _ in pins_fail(f)}
+            ok = (not codes) if want is None else want in codes
+            print(("ok   " if ok else "FAIL ") + f"pins: {name}: {sorted(codes) or 'passes'}", flush=True)
+            if not ok:
+                bad.append("pins: " + name)
+        pins_case("the nine pins and the five file pins", None, lambda o: None)
+        pins_case("no adapters object", "PINS_ADAPTERS", lambda o: o.pop("adapters") and None)
+        pins_case("adapters is a list", "PINS_ADAPTERS", lambda o: o.update(adapters=list(K.ADAPTER_SHAS.values())))
+        pins_case("one adapter sha wrong", "PINS_ADAPTERS", lambda o: o["adapters"].update(vsp_sft_r2=o["adapters"]["vsp_sft_r2"][:-1] + "0"))
+        pins_case("one adapter missing", "PINS_ADAPTERS", lambda o: o["adapters"].pop("vsp_final_k4b_s2_r2") and None)
+        pins_case("the refused adapter vsp_final_k4b_s2 pinned as well", "PINS_ADAPTERS", lambda o: o["adapters"].update(vsp_final_k4b_s2="0" * 64))
+        pins_case("two adapters' shas swapped", "PINS_ADAPTERS", lambda o: o["adapters"].update(
+            vsp_sft_r1=o["adapters"]["vsp_sft_r1_s1"], vsp_sft_r1_s1=o["adapters"]["vsp_sft_r1"]))
+        pins_case("a file pin removed", "PINS_FLAT", lambda o: o.pop(K.DEV_KEY) and None)
+        # --- ci_step.sh guards (a patched copy of git show BASE_STEP_REV:scripts/ci_step.sh; the live file is never touched)
+        step_cases = [("patched copy implementing every guard", (), None),
+                      ("mutant: no adapter pin check", ("adapter",), "STEP_ADAPTER_BAD"),
+                      ("mutant: the adapter pin is checked on m1dev only", ("adapter_dev_only",), "STEP_ADAPTER_BAD"),
+                      ("mutant: a blank tag is checked too", ("adapter_blank",), "STEP_ADAPTER_BLANK"),
+                      ("mutant: an empty pin equals an empty hash", ("adapter_empty_ok",), "STEP_ADAPTER_UNPINNED"),
+                      ("mutant: m1test result may be overwritten", ("once",), "STEP_ONCE"),
+                      ("mutant: the read-once rule also hits m1dev", ("once_dev",), "STEP_ONCE_DEV"),
+                      ("mutant: the read-once rule skips the base model", ("once_tag",), "STEP_ONCE"),
+                      ("mutant: the refusal truncates the existing result", ("once_overwrite",), "STEP_ONCE"),
+                      ("unmodified build ci_step.sh (no guards yet)", ("unmodified",), "STEP_")]
+        for i, (name, drop, want) in enumerate(step_cases):
+            dst = tmp / f"step{i}" / "ci_step.sh"
+            if "unmodified" in drop:
+                dst.parent.mkdir(parents=True)
+                dst.write_text(base_step_text(), encoding="utf-8", newline="\n")
+            else:
+                patched_step(dst, drop)
+            F = step_fail(dst, only=want if (want and want != "STEP_") else None)
+            codes = {c for c, _ in F}
+            ok = (not F) if want is None else any(c.startswith(want) for c in codes)
+            print(("ok   " if ok else "FAIL ") + f"ci_step: {name}: {sorted(codes) or 'passes'}", flush=True)
+            if want is None and F:
+                for c, m in F[:5]:
+                    print(f"       {c}: {m}")
+            if not ok:
+                bad.append("ci_step: " + name)
     finally:
         K.rm(tmp)
     print("check_k6_plan selftest " + ("PASS" if not bad else f"FAIL {bad}"))
@@ -299,7 +569,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.selftest:
         return selftest()
-    F = run(a.scripts_dir)
+    F = run(a.scripts_dir) + pins_fail(ROOT / K.PINS_REL) + step_fail(Path(a.scripts_dir) / "ci_step.sh")
     for code, msg in F:
         print(f"FAIL {code} - {msg}")
     print("RESULT: " + ("FAIL" if F else "PASS") + f" ({len(F)} failures)")

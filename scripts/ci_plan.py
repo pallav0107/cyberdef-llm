@@ -51,7 +51,8 @@ M1_TEST_SET = "M1 test R2026-09..10 (round 6; only after the committed dev GO)"
 K6_GATE_DECISION = "results/k6/gate_decision.json"   # written by scripts/imp_k6_gate.py, committed; m1test needs decision GO, tracked and clean vs HEAD
 K6_ADAPTERS = ("vsp_sft_r1", "vsp_sft_r1_s1", "vsp_sft_r1_s2", "vsp_sft_r2", "vsp_sft_r2_s1", "vsp_sft_r2_s2",
                "vsp_final_k4b", "vsp_final_k4b_s1", "vsp_final_k4b_s2_r2")
-K6_REFUSED_TAG = "vsp_final_k4b_s2"   # trained on the wrong split: refused on every M1 set
+K6_REFUSED_TAG = "vsp_final_k4b_s2"   # orphan of attempt-5 run 45821835827 (network outage 27 Nov: trained, never tested); superseded by vsp_final_k4b_s2_r2 (run 45941994411)
+K6_MODEL = "Qwen/Qwen3.8-27B"   # the only model scored on m1dev / m1test, and only by the selective scorer (round 6 hardening)
 D3_TAGS = (D3_TAG, K5D_D3_TAG)
 D3_DATAS = (VSP_D3_DATA, K5D_D3_DATA)
 VSP_PROBE_SET = "VSP linux held-out probe (base or pilot adapters only; descriptive)"
@@ -171,6 +172,10 @@ def plan(env) -> dict:
         raise SystemExit("plan: the full M1 set is refused in round 6 (use the M1 dev / M1 test sets)")
     if (k6dev or k6test) and train:
         raise SystemExit("plan: no training run may name m1dev / m1test (they are scored with 'test only')")
+    if (k6dev or k6test) and model != K6_MODEL:
+        raise SystemExit(f"plan: m1dev / m1test are scored with {K6_MODEL} only (got '{model}')")
+    if (k6dev or k6test) and scorer != "selective":
+        raise SystemExit("plan: m1dev / m1test are scored by the selective scorer only (not zero-shot)")
     if (k6dev or k6test) and tag == K6_REFUSED_TAG:
         raise SystemExit(f"plan: {K6_REFUSED_TAG} is refused on every M1 set")
     if k6dev and tag and tag not in K6_ADAPTERS:

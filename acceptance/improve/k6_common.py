@@ -43,7 +43,19 @@ REFUSED_ADAPTER = "vsp_final_k4b_s2"
 DEV_KEY, TEST_KEY = "results/m1_dev_cases.json", "results/m1_test_cases.json"
 TRAIN_KEYS = ["results/vsp_sft_items.json", "results/vsp_sft_k2_items.json", "results/vsp_sft_k4b_items.json"]
 PINS_REL = "acceptance/improve/k6_pins.json"
-BASELINES = ("length", "function_count", "static_count")
+BASELINES = ("length", "lines", "if_count", "static_count", "function_count")
+SELECTIVE, REF_K6 = "selective", "refs/heads/k6"
+ADAPTER_SHAS = {
+    "vsp_sft_r1": "fef6dd4f7e7891dc4d53da86a99b3d044ce63b7ce497df1baddd2e490437a5dc",
+    "vsp_sft_r1_s1": "8807df8dc2001f2d8fb00ce4e33ed3682fa4157f91d1f4a9f416686dfe64ad87",
+    "vsp_sft_r1_s2": "8d16405a7e5b66bb11e685c9a52216e32cc35a2d9f29a5f2be8771afb9a21fe3",
+    "vsp_sft_r2": "f2a11993fd281023edcac929130d222da2104caf2cce54c2e8bca964337d60ce",
+    "vsp_sft_r2_s1": "8efb2030acbfdce00fd6c1f56b450c0940792843841c68c222e02a91980718f6",
+    "vsp_sft_r2_s2": "ac54e0576fe2b2faac770aeff4182471e1285b284ff8d3d7605de6892bda1fda",
+    "vsp_final_k4b": "0ee263b6600f820999ac89e996a4869e8d9d4c77c27a1fd156666afda8697217",
+    "vsp_final_k4b_s1": "fab5e4d4d9b82b0c76c5244e4f592c64a5c02fb3bff8a28cab338eac659c60bc",
+    "vsp_final_k4b_s2_r2": "17b76725dca2261cf60fd44029d454627f5f84dbb90334edfa04ed8140fdef23",
+}
 MONTHS = [f"R2026-{m:02d}" for m in range(1, 11)]
 DEV_MONTHS, TEST_MONTHS = MONTHS[:8], MONTHS[8:]
 
@@ -150,22 +162,31 @@ def tie_scores(cases, hp, hn, seed):
     return p
 
 
-def make_cases(n_pairs, seed, len_t=0.56, fc_t=0.52, sc_t=0.42, months=("R2026-01",), prefix="m1"):
-    """Synthetic M1-shaped cases (V then S per pair). len(code) / the FC= and SC= markers carry the length, function_count and
-    static_count baselines of the synthetic imp_verdict stub, with AUROC len_t / fc_t / sc_t (before the best-direction flip)."""
+def make_cases(n_pairs, seed, len_t=0.56, fc_t=0.52, sc_t=0.42, months=("R2026-01",), prefix="m1", ln_t=None, if_t=None, nproj=7,
+               spell=False):
+    """Synthetic M1-shaped cases (V then S per pair). len(code) / the FC= SC= LN= IF= markers carry the length, function_count,
+    static_count, lines and if_count baselines of the synthetic imp_verdict stub, with AUROC len_t / fc_t / sc_t / ln_t / if_t (before
+    the best-direction flip); ln_t / if_t None = a CONSTANT baseline (AUROC exactly 0.5, zero spread). project = proj<i % nproj>; with
+    spell=True each project is written three ways (case / surrounding blanks) so only a normalising clusterer sees nproj clusters."""
     rng = np.random.default_rng(seed)
     cols = {}
-    for name, t in (("len", len_t), ("fc", fc_t), ("sc", sc_t)):
+    for name, t in (("len", len_t), ("fc", fc_t), ("sc", sc_t), ("ln", ln_t), ("if", if_t)):
+        if t is None:
+            cols[name] = (np.zeros(n_pairs, dtype=int), np.zeros(n_pairs, dtype=int))
+            continue
         pos, neg = rank_scores(n_pairs, n_pairs, t, rng)
         cols[name] = ((2 * pos).astype(int), (2 * neg).astype(int)[rng.permutation(n_pairs)])
     out = []
     for i in range(n_pairs):
         month = months[i % len(months)]
+        proj = f"proj{i % nproj}"
+        if spell:
+            proj = (proj, proj.upper(), f" {proj} ")[(i // nproj) % 3]
         for lab, k in (("VULNERABLE", 0), ("SAFE", 1)):
-            marker = f"/*FC={cols['fc'][k][i]} SC={cols['sc'][k][i]}*/"
+            marker = f"/*FC={cols['fc'][k][i]} SC={cols['sc'][k][i]} LN={cols['ln'][k][i]} IF={cols['if'][k][i]}*/"
             n = 300 + int(cols["len"][k][i])
             out.append({"id": f"{prefix}:{month}:{i}:{lab[0]}", "code": marker + "x" * (n - len(marker)), "code_chars": n, "lines": 1,
-                        "label": lab, "pair": f"{prefix}p{i}", "project": f"proj{i % 7}", "cwe": ["CWE-476"], "truncated": False,
+                        "label": lab, "pair": f"{prefix}p{i}", "project": proj, "cwe": ["CWE-476"], "truncated": False,
                         "source": month})
     return out
 
@@ -175,9 +196,18 @@ def cases_file(path, cases, note="synthetic"):
     return sha256_file(path)
 
 
+def prov_inputs(model=MODEL, adapter="", scorer=SELECTIVE):
+    return {"model": model, "adapter": adapter, "scorer": scorer}
+
+
+def run_id_for(stem):
+    return str(100000 + int(hashlib.md5(stem.encode()).hexdigest()[:6], 16) % 900000)
+
+
 def write_entry(d, stem, adapter, p, cases, cases_sha, *, model=MODEL, shuffle=None, headline=0.999, prov_adapter=None,
-                per_case=None, tamper=False):
-    """E = {"result", "provenance", "adapter"} for scores p aligned with cases. shuffle = rng seed for the per_case order."""
+                per_case=None, tamper=False, scorer=SELECTIVE, dirty=False, ref=REF_K6, run_id=None, entry_run_id="same"):
+    """E = {"result", "provenance", "adapter", "run_id"} for scores p aligned with cases. shuffle = rng seed for the per_case order.
+    The provenance carries inputs.scorer, git.dirty, git.ref and ci.run_id (a distinct run id per stem); E["run_id"] repeats it."""
     d = Path(d)
     d.mkdir(parents=True, exist_ok=True)
     rows = [{"id": c["id"], "label": c["label"], "p_vuln": p[i]} for i, c in enumerate(cases)] if per_case is None else per_case
@@ -186,16 +216,18 @@ def write_entry(d, stem, adapter, p, cases, cases_sha, *, model=MODEL, shuffle=N
         rows = [rows[int(i)] for i in order]
     res = d / f"{stem}_result.json"
     prov = d / f"{stem}_prov.json"
+    rid = run_id_for(stem) if run_id is None else run_id
     res.write_text(json.dumps({"method": "selective:fixture", "auroc": headline, "pair_veto": {"delta": headline}, "per_case": rows}),
                    encoding="utf-8")
-    prov.write_text(json.dumps({"kind": "eval", "result_sha256": sha256_file(res), "ci": {"run_id": "1", "run_attempt": "1"},
-                                "inputs": {"model": model, "adapter": adapter if prov_adapter is None else prov_adapter},
+    prov.write_text(json.dumps({"kind": "eval", "result_sha256": sha256_file(res), "ci": {"run_id": rid, "run_attempt": "1"},
+                                "git": {"sha": "0" * 40, "ref": ref, "dirty": dirty},
+                                "inputs": prov_inputs(model, adapter if prov_adapter is None else prov_adapter, scorer),
                                 "cases_file_sha256": cases_sha}), encoding="utf-8")
     if tamper:   # the result changes after the provenance was written
         data = json.loads(res.read_text())
         data["note"] = "edited"
         res.write_text(json.dumps(data), encoding="utf-8")
-    return {"result": str(res), "provenance": str(prov), "adapter": adapter}
+    return {"result": str(res), "provenance": str(prov), "adapter": adapter, "run_id": rid if entry_run_id == "same" else entry_run_id}
 
 
 # ------------------------------------------------------------------ paired bootstrap (the checker's own; used to prove fixture margins)
@@ -221,6 +253,56 @@ def bootstrap(models, B=10000, seed=0):
     full = {k: auroc(v, s) for k, (v, s) in models.items()}
     boot = {k: auc_rows(v[idx], s[idx]) for k, (v, s) in models.items()}
     return full, boot
+
+
+# ------------------------------------------------------------------ repository-cluster bootstrap and descriptive statistics (checker's own)
+def pair_info(cases):
+    """per pair in first-appearance order: project normalised (strip + lower), code_chars of the V and of the S case."""
+    d = {}
+    for c in cases:
+        e = d.setdefault(c["pair"], {"project": str(c["project"]).strip().lower()})
+        e["vc" if c["label"] == "VULNERABLE" else "sc"] = c["code_chars"]
+    return list(d.values())
+
+
+def clusters_of(cases, normalise=True):
+    """(cluster index per pair, number of clusters): clusters = normalised project, numbered in first-appearance order."""
+    ids = {}
+    cl = [ids.setdefault(e["project"] if normalise else raw, len(ids))
+          for e, raw in zip(pair_info(cases), _raw_projects(cases))]
+    return np.array(cl), len(ids)
+
+
+def _raw_projects(cases):
+    d = {}
+    for c in cases:
+        d.setdefault(c["pair"], c["project"])
+    return list(d.values())
+
+
+def cluster_counts(cl, ncl, B=10000, seed=1):
+    """(B, npairs) pair weights: resample ncl clusters with replacement (rng.integers(0, ncl, (B, ncl))); every pair of a drawn cluster
+    enters with the cluster's multiplicity."""
+    idx = np.random.default_rng(seed).integers(0, ncl, size=(B, ncl))
+    counts = np.bincount((idx + np.arange(B)[:, None] * ncl).ravel(), minlength=B * ncl).reshape(B, ncl).astype(float)
+    return counts[:, cl]
+
+
+def weighted_auc(W, V, S):
+    M = (V[:, None] > S[None, :]).astype(float) + 0.5 * (V[:, None] == S[None, :])
+    return ((W @ M) * W).sum(axis=1) / W.sum(axis=1) ** 2
+
+
+def pair_accuracy(V, S):
+    return float(np.mean(V > S) + 0.5 * np.mean(V == S))
+
+
+def strata(cases, V, S):
+    """AUROC over the pairs where SAFE is longer / VULNERABLE is longer (code_chars; equal lengths in neither); None when empty."""
+    info = pair_info(cases)
+    sl = np.array([e["sc"] > e["vc"] for e in info])
+    vl = np.array([e["vc"] > e["sc"] for e in info])
+    return {"safe_longer": auroc(V[sl], S[sl]) if sl.any() else None, "vulnerable_longer": auroc(V[vl], S[vl]) if vl.any() else None}
 
 
 # ------------------------------------------------------------------ static (AST) helpers
