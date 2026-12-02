@@ -30,6 +30,9 @@ THE TARGET CONTRACT (this checker is the spec; manifest / decision shapes are in
       time); a missing, different or malformed one is a refusal. The base (blank adapter) has none.
   F2  acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md and results/k7/test_unread_attestation.json are tracked by git and unmodified vs HEAD (of the script's
       repo), else a refusal.
+  R5  run-id ledger: manifest "ci_runs" = [{"run_id": str, "tag": str ("" = base), "set": "m1test", "status": "registered" | "defect", "evidence": str (required and
+      non-empty for defect)}]. Refused unless the base's and every carrier adapter's run_id is a "registered" row with the entry's adapter as tag and set m1test, each
+      (tag, set) has exactly one registered row, no run_id is listed twice. The result records the ledger verbatim as "ci_runs".
   Output JSON: {"outcome": "MET-0.80" | "MET-0.70" | "NOT MET", "reasons": [...], "carrier", "n_clusters", "per_score": [{"auroc", "auroc_ci90": [lo, hi]
   (percentiles 5 and 95 of the cluster-bootstrap AUROC), "lb_vs_base", "lb_vs_base_cluster", <baseline>: {"baseline_auroc", "se"}}]}.
 """
@@ -39,6 +42,7 @@ import argparse
 import ast
 import json
 import math
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -281,7 +285,8 @@ def make_world(lab, dev, base_p, score_ps, *, carrier="INC", adapters=None, deci
     use = ads if manifest_adapters is None else manifest_adapters
     ents = [mk_entry(lab, tree, a, p, dev, **kw.get(i, {})) for i, (a, p) in enumerate(zip(use, score_ps))]
     base = mk_entry(lab, tree, "", base_p, dev, **(base_kw or {}))
-    mf = {"test_cases": str(dev["path"]), "gate_decision": str(path), "base": base, "adapters": ents}
+    mf = {"test_cases": str(dev["path"]), "gate_decision": str(path), "base": base, "adapters": ents,
+          "ci_runs": [{"run_id": e["run_id"], "tag": e["adapter"], "set": "m1test", "status": "registered"} for e in [base] + ents]}
     if hook:
         hook(mf)
     d = lab.dir("m")
@@ -515,12 +520,15 @@ def suite(target, scripts, only=None):
                 u = K.model_scores(cases, 0.84, 3)
                 plist = C.z_world(cases, u, [K.model_scores(cases, 0.7, 50 + i) for i in range(3)], 4)
             precreate = kw.pop("precreate", None)
+            says = kw.pop("says", None)
             mf, tree, srct = make_world(lab, D, base_p, plist, carrier=carrier, **kw)
             rc, so, se, dec, out = run(lab, mf, tree, srct, precreate=precreate)
             wrote = out.is_file() and precreate is None
             kept = (out.read_text(encoding="utf-8") == precreate) if precreate is not None else True
             if rc != 2 or wrote or not kept or "Traceback" in se or not se.strip():
                 fail(code, f"{desc}: exit {rc} (want 2), output written={wrote}, existing output kept={kept}, stderr={se.strip()[-110:]!r}")
+            elif says and not re.search(says, se.lower()):
+                fail(code, f"{desc}: the refusal does not say {says!r} (refused for another reason?) stderr={se.strip()[-140:]!r}")
         guarded(code, desc, go)
     for mode in ("missing", "untracked", "modified", "staged", "malformed"):
         refuse("REFUSE_DECISION", f"the K7 decision is {mode}", decision=mode)
@@ -604,6 +612,51 @@ def suite(target, scripts, only=None):
     refuse("REFUSE_PINS", "no pinned test sha", pins_mod=lambda p: p.pop(C.TEST_KEY))
     refuse("REFUSE_PINS", "the pinned dev sha differs from the decision's", pins_mod=lambda p: p.update({C.DEV_KEY: "9" * 64}))
     refuse("REFUSE_EXISTING_OUT", "an existing --out", precreate="KEEP")
+
+    # ---- R5: the run-id ledger (ci_runs) of the m1test read; every refusal for its own message
+    def tled(fn):
+        return lambda m: fn(m["ci_runs"])
+
+    def trow(rows, tag):
+        return next(r for r in rows if r["tag"] == tag)
+
+    def textra(**kw):
+        return tled(lambda rows: rows.append({"run_id": "99001", "tag": "vsp_sft_r2", "set": "m1test", "status": "registered", **kw}))
+
+    def tswap(rows):
+        a, b = trow(rows, "vsp_sft_r2"), trow(rows, "vsp_sft_r2_s1")
+        a["tag"], b["tag"] = b["tag"], a["tag"]
+    for desc, hook, says in (
+            ("no ci_runs at all", lambda m: m.pop("ci_runs"), "manifest needs ci_runs"),
+            ("ci_runs is not a list", lambda m: m.update(ci_runs="x"), "manifest needs ci_runs"),
+            ("the run of seed 1 is absent from the ledger", tled(lambda r: r.remove(trow(r, "vsp_sft_r2_s1"))), r"run \d+ of vsp_sft_r2_s1 is not registered"),
+            ("the run of the base is absent from the ledger", tled(lambda r: r.remove(trow(r, ""))), r"run \d+ of base is not registered"),
+            ("an empty ledger", tled(lambda r: r.clear()), "is not registered in ci_runs"),
+            ("a seed's run is in the ledger only as a defect (evidence given)", tled(lambda r: trow(r, "vsp_sft_r2_s1").update(status="defect", evidence="crashed")),
+             r"run \d+ of vsp_sft_r2_s1 is not registered"),
+            ("two registered rows for vsp_sft_r2", textra(), "two registered rows for tag 'vsp_sft_r2'"),
+            ("two registered rows for the base", textra(tag=""), "two registered rows for tag ''"),
+            ("a defect row without an evidence key", textra(status="defect"), "defect row for run 99001 has no evidence"),
+            ("a defect row with empty evidence", textra(status="defect", evidence=""), "defect row for run 99001 has no evidence"),
+            ("a defect row with blank evidence", textra(status="defect", evidence=" "), "defect row for run 99001 has no evidence"),
+            ("a registered row under a tag nobody scored", tled(lambda r: trow(r, "vsp_sft_r2").update(tag="vsp_sft_zz")), "tag mismatch"),
+            ("the tags of two registered runs swapped", tled(tswap), "tag mismatch"),
+            ("a ledger row of set m1dev in the test read", textra(set="m1dev", tag="vsp_sft_zz"), "set is not m1test"),
+            ("a ledger row with another status", textra(status="ok", tag="vsp_sft_zz"), "status is not registered or defect"),
+            ("a run_id listed twice", tled(lambda r: r.append(dict(r[0]))), "more than once")):
+        refuse("REFUSE_LEDGER", desc, hook=hook, says=says)
+
+    def ledger_recorded():
+        cases = D["cases"]
+        base_p = K.model_scores(cases, 0.55, 1)
+        plist = [K.model_scores(cases, t, 10 + i) for i, t in enumerate([0.84, 0.82, 0.81])]
+        row = {"run_id": "99009", "tag": "vsp_sft_r2_s1", "set": "m1test", "status": "defect", "evidence": "node lost mid-run, no result file"}
+        mf, tree, srct = make_world(lab, D, base_p, plist, carrier="INC", hook=lambda m: m["ci_runs"].append(dict(row)))
+        rc, so, se, dec, out = run(lab, mf, tree, srct)
+        want = json.loads(Path(mf).read_text())["ci_runs"]
+        if rc not in (0, 3, 4) or not isinstance(dec, dict) or dec.get("ci_runs") != want or row not in want:
+            fail("LEDGER_RECORDED", f"a defect row WITH evidence next to the registered row: exit {rc}, recorded {None if dec is None else dec.get('ci_runs')!r}, want the manifest ledger verbatim ({se.strip()[-100:]!r})")
+    guarded("LEDGER_RECORDED", "the ledger is recorded verbatim", ledger_recorded)
 
     def rows():
         cases = D["cases"]

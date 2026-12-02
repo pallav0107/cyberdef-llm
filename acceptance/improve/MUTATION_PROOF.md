@@ -247,3 +247,30 @@ Defect: the refuse hooks edited the manifest entry dicts in place, and `World.ma
   and the decision / stage-1 pre-check removed with open "x" kept (O2, O4: both refuse with the identical write-once message); with both removed the mutant is caught (O1b, O4b).
 - Messages that cannot name the case's subject: arms outside the five (T3, E10, F2, Base) print only the allowed set; arm sizes print only the count ("exactly 9 / 3 entries"); the REFUSE_NEW_* rules name the rule, not the arm or entry;
   the round-6 result and provenance refusals share one message (tag only); the dev-pin cases share "not the pinned m1 dev file"; stage 1 "no tag" is argparse's own message.
+
+## K7 audit fixes: CI-commit verification on non-git Spark, stage-1/gate completeness, run-id ledger (round 7, 2026-12-03)
+Findings (audit of 4c85001): R1 the Spark order guards could not work (`$CYBERDEF_REPO` on Spark is an rsync copy, not a git repository, so `git ls-files` refused every round-7 plan
+and `ci_step.sh k7_decision_sha` returned 3); R4 a committed stage-1 CONTINUE did not oblige the T2 arm, and the gate could print statistics on the real M1-dev file without writing a decision;
+R5 nothing tied the scored run ids to a ledger, so a re-run could replace a registered run unnoticed.
+- Fix R1 (scripts/ci_plan.py, scripts/ci_step.sh): with GITHUB_SHA and GITHUB_REPOSITORY set, "committed and unmodified" = sha256(local file) == sha256 of the same path fetched from
+  `$CI_RAW_BASE/$GITHUB_REPOSITORY/$GITHUB_SHA/<path>` (CI_RAW_BASE defaults to https://raw.githubusercontent.com; 20 s timeout); a non-200, an error, a timeout or an EMPTY body refuses (fail closed).
+  Without them (local / box, a git repo) the old git test is used. Used by: the prereg + attestation order check, the stage-1 file of a stage-2 tag, the gate decision of m1test, and ci_step `k7_decision_sha`.
+- Fix R4 / R5 (scripts/imp_k7_gate.py, scripts/imp_k7_target.py): see the contracts in their docstrings (stage-1 CONTINUE obliges the T2 arm; --out required on the real pinned dev sha; manifest `ci_runs` ledger,
+  recorded verbatim in the decision / result).
+- Fail-first (the new checkers against 4c85001's scripts, full runs): check_k7_plan 32 failures (CI_REFUSE 21, CI_NO_GIT_FALLBACK 4, CI_OK 4, STEP_CI_OK 2; +1 WORKFLOW that is an artefact of pointing
+  --scripts-dir at /tmp); check_k7_gate 77 failures (REFUSE_LEDGER 21, REFUSE_STAGE1_EDIT 4, REFUSE_STAGE1_OPEN 2, REFUSE_REAL_NOOUT 2, LEDGER_* and every decision case, which must now carry ci_runs verbatim);
+  check_k7_target 17 failures (REFUSE_LEDGER 16, LEDGER_RECORDED 1). Fixed code: all seven checkers exit 0.
+  Honest note: on the OLD code the CI "refuse" cases for the pre-registration pass trivially (the old code refuses every non-git plan); the CI_OK / STEP_CI_OK positives and the needle-bearing cases for the later
+  files (attestation, decision, stage-1) are what fail there, and the mutants below show the refusal cases are not vacuous on the fixed code.
+- Mutants of the fixed code (38; temp copies of scripts/, each run with the matching checker in FULL mode, harness k7mut_r.py): CAUGHT 34 of 38, 4 EQUIVALENT survivors.
+  The five required: P1 fetch failure treated as pass (caught by CI_REFUSE 16, CI_UNREACHABLE 5, CI_NO_GIT_FALLBACK 2); P2 git fallback used even when GITHUB_SHA is set (CI_OK 4, CI_REFUSE 21, CI_NO_GIT_FALLBACK 4);
+  G1 the stage-1 CONTINUE rule removed (REFUSE_STAGE1_OPEN 2); G2 the real-file --out rule removed (REFUSE_REAL_NOOUT 2; G2b wrong real sha constant 2, G2c rule missing in --stage1 1);
+  G3 ledger tag mismatch ignored (REFUSE_LEDGER 2; T1 the same in the target, 2).
+  Others caught: P2b git-clean accepted as an alternative in CI, P3 empty body accepted, P4 sha256 not compared, P5 tracked_json trusts the file, P6 / S6 CI_RAW_BASE ignored, S1 ci_step git fallback in CI, S2 ci_step
+  sha256 not compared, S3 ci_step failed fetch passes, G1b stage-1 working copy may differ from HEAD, G4 / T4 two registered rows, G5 a defect row counts as registered, G5b / T6 unregistered run accepted, G6 / T5 defect without
+  evidence, G6b blank evidence, G7 missing ledger read as empty, G8 / T3 ledger not recorded, G9 / T7 row set unchecked, G10 duplicate run_id, G11 / T2 ledger unchecked.
+  EQUIVALENT (survived, by construction): P1b (a failed fetch returning b"" is still refused by the empty-body rule that follows), P7 (urllib raises on every 4xx / 5xx, so the explicit status test is a second line),
+  S4 (ci_step: the `-s` test is shadowed by `python3 json.load` failing on an empty local decision, which also returns 3), S5 (curl failure counted as 200 is shadowed by the same `-s` test: curl writes nothing on a failed connect).
+- Choices: the ledger is validated AFTER the arms are read, so every existing refusal keeps its own message; ledger rows must have set m1dev (gate) / m1test (target), no unknown keys; an INC adapter that is also an
+  E9 adapter shares one entry and one row; the stage-1 rule reads HEAD (`git show`) and refuses a working copy that differs, an uncommitted CONTINUE obliges nothing (ci_plan already refuses its stage-2 plans);
+  the real dev sha is a constant in the gate (the pins file alone cannot tell a fixture from the real file).

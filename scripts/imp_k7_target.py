@@ -7,8 +7,11 @@
 Exit 0 = MET-0.80, 4 = MET-0.70, 3 = NOT MET, 2 = refusal (message on stderr, never a traceback). --out is write-once: an existing file is
 a refusal and is left untouched; a refusal writes no --out. Acceptance: acceptance/improve/check_k7_target.py; design: CURRENT_PLAN.md section 3.
 
-Manifest: {"test_cases": path, "gate_decision": path, "base": E, "adapters": [E, ...]}, E = {"result", "provenance", "adapter", "run_id"};
+Manifest: {"test_cases": path, "gate_decision": path, "base": E, "adapters": [E, ...], "ci_runs": [L, ...]}, E = {"result", "provenance", "adapter", "run_id"};
 the adapters are the decision's carrier_adapters in order (3, or 9 for an E9 carrier); the base adapter is "".
+Run-id ledger (R5): L = {"run_id": str, "tag": str ("" = the base), "set": "m1test", "status": "registered" | "defect", "evidence": str (required and non-empty when
+status is defect)}. Refused unless the run_id of the base and of every carrier adapter is listed as "registered" with the entry's adapter as its tag and set m1test, each
+(tag, set) has exactly one "registered" row and no run_id is listed twice. The result records the ledger verbatim ("ci_runs").
 Refused unless: the decision file IS <repo root of this script>/results/k7/gate_decision.json, is tracked by git and unmodified vs HEAD, is JSON
 with carrier in INC / E9 / T1 / T2 and carrier_adapters equal to that carrier's canonical list, dev_cases_sha256 = the pinned dev sha and
 round6_decision_sha256 = sha256(results/k6/gate_decision.json) = the pin; carrier_adapter_sha256 has exactly one sha256 per carrier adapter (a round-6 adapter's
@@ -68,6 +71,9 @@ CANON = {"INC": ["vsp_sft_r2", "vsp_sft_r2_s1", "vsp_sft_r2_s2"],
          "T1": ["vsp_k7_t1", "vsp_k7_t1_s1", "vsp_k7_t1_s2"], "T2": ["vsp_k7_t2", "vsp_k7_t2_s1", "vsp_k7_t2_s2"]}
 REFUSED_ADAPTER = "vsp_final_k4b_s2"
 BASE_STEM = MODEL.split("/")[-1].lower()
+LEDGER_SET = "m1test"
+LEDGER_STATUS = ("registered", "defect")
+LEDGER_KEYS = {"run_id", "tag", "set", "status", "evidence"}
 STRAY = re.compile(r"^ci_ev_(.+)_m1test\.json(\.provenance\.json)?$")
 
 
@@ -210,6 +216,54 @@ def score_vectors(m, dec, cases, pin):
     return [np.array([g[(c["id"], c["label"])] for c in cases], float) for g in got]
 
 
+def row_problem(r, want_set):
+    """the first rule one ci_runs row breaks, or None."""
+    if not isinstance(r, dict) or set(r) - LEDGER_KEYS or any(k not in r for k in ("run_id", "tag", "set", "status")):
+        return "a ci_runs row must be {run_id, tag, set, status[, evidence]}"
+    ev = r.get("evidence")
+    rules = ((isinstance(r["run_id"], str) and r["run_id"] != "", "a ci_runs row has no run_id string"),
+             (isinstance(r["tag"], str), "a ci_runs row tag is not a string"),
+             (r["set"] == want_set, f"a ci_runs row set is not {want_set}"),
+             (r["status"] in LEDGER_STATUS, "a ci_runs row status is not registered or defect"),
+             ("evidence" not in r or isinstance(ev, str), "a ci_runs row evidence is not a string"),
+             (r["status"] != "defect" or (isinstance(ev, str) and ev.strip() != ""), f"ci_runs defect row for run {r['run_id']} has no evidence"))
+    return next((msg for ok, msg in rules if not ok), None)
+
+
+def ledger_rows(m, want_set):
+    rows = m.get("ci_runs")
+    if not isinstance(rows, list):
+        raise Refused("manifest needs ci_runs (the run-id ledger: a list of {run_id, tag, set, status, evidence})")
+    ids = [r.get("run_id") if isinstance(r, dict) else None for r in rows]
+    for r in rows:
+        bad = row_problem(r, want_set)
+        if bad:
+            raise Refused(bad)
+    dup = sorted({i for i in ids if ids.count(i) > 1})
+    if dup:
+        raise Refused(f"ci_runs lists run_id {dup[0]} more than once")
+    return rows
+
+
+def check_ledger(m, entries, want_set):
+    """R5: every scored entry's run is REGISTERED in the ledger under the entry's own tag, and each (tag, set) has exactly one registered row."""
+    rows = ledger_rows(m, want_set)
+    seen = set()
+    for r in rows:
+        if r["status"] == "registered":
+            if (r["tag"], r["set"]) in seen:
+                raise Refused(f"ci_runs has two registered rows for tag {r['tag']!r} on {r['set']}")
+            seen.add((r["tag"], r["set"]))
+    by_id = {r["run_id"]: r for r in rows}
+    for e in entries:
+        r = by_id.get(e["run_id"])
+        if r is None or r["status"] != "registered":
+            raise Refused(f"run {e['run_id']} of {e['adapter'] or 'base'} is not registered in ci_runs")
+        if r["tag"] != e["adapter"]:
+            raise Refused(f"ci_runs registers run {e['run_id']} for tag {r['tag']!r}, but the manifest entry is tag {e['adapter']!r} (tag mismatch)")
+    return rows
+
+
 # ------------------------------------------------------------------ statistics
 def arrays(cases, vals):
     """(V, S): score vectors over pairs (the two cases sharing "pair"), in first-appearance order."""
@@ -325,9 +379,10 @@ def decide(m, out, root=ROOT):
         raise Refused("the test cases file has no cases")
     base = np.array([scores(m["base"], cases, "", pin)[(c["id"], c["label"])] for c in cases], float)
     vecs = score_vectors(m, dec, cases, pin)
+    ledger = check_ledger(m, [m["base"]] + m["adapters"], LEDGER_SET)
     rows, outcome, reasons, ncl, base_auc = evaluate(cases, base, vecs)
     res = {"outcome": outcome, "reasons": reasons, "carrier": dec["carrier"], "route": dec.get("route"), "per_score": rows, "base_auroc": base_auc,
-           "n_clusters": ncl, "carrier_adapters": dec["carrier_adapters"], "test_cases_sha256": csha}
+           "n_clusters": ncl, "carrier_adapters": dec["carrier_adapters"], "test_cases_sha256": csha, "ci_runs": ledger}
     if out:
         try:
             with open(out, "x", encoding="utf-8", newline="\n") as fh:
@@ -395,8 +450,9 @@ def _selftest():
             return {"result": str(res), "provenance": str(prov), "adapter": tag, "run_id": rid}
 
         def manifest(signal, ads=None):
-            return {"test_cases": str(cf), "gate_decision": str(repo.joinpath(*DECISION_REL)), "base": entry("", 0.0),
-                    "adapters": [entry(t, signal) for t in (ads or CANON["INC"])]}
+            base, adapters = entry("", 0.0), [entry(t, signal) for t in (ads or CANON["INC"])]
+            return {"test_cases": str(cf), "gate_decision": str(repo.joinpath(*DECISION_REL)), "base": base, "adapters": adapters,
+                    "ci_runs": [{"run_id": e["run_id"], "tag": e["adapter"], "set": LEDGER_SET, "status": "registered"} for e in [base] + adapters]}
 
         def set_decision(track=True, carrier="INC"):
             p = repo.joinpath(*DECISION_REL)

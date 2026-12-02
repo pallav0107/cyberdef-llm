@@ -10,7 +10,12 @@ Exit 0 = a decision was written (stage 1: CONTINUE), 3 = stage 1 STOP, 2 = refus
 --out is write-once. Acceptance: acceptance/improve/check_k7_gate.py; design: CURRENT_PLAN.md sections 1 and 2.
 
 Manifest: {"dev_cases", "pre_registration" (EXACTLY <repo>/acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md, tracked by git and unmodified vs HEAD), "arms": {"base": E, "INC": [E x3], "E9": [E x9], "T1": [E x3]?,
-"T2": [E x3]?}}, E = {"result", "provenance", "adapter", "run_id"}. Stage 1: {"dev_cases", "pre_registration", "seed0": E}.
+"T2": [E x3]?}, "ci_runs": [L, ...]}, E = {"result", "provenance", "adapter", "run_id"}. Stage 1: {"dev_cases", "pre_registration", "seed0": E}.
+Run-id ledger (R5): L = {"run_id": str, "tag": str ("" = the base), "set": "m1dev", "status": "registered" | "defect", "evidence": str (required and non-empty when
+status is defect)}. Refused unless every arm entry's run_id is listed as "registered" with the entry's adapter as its tag and set m1dev, each (tag, set) has exactly
+one "registered" row and no run_id is listed twice. The decision records the ledger verbatim ("ci_runs").
+Completeness (R4): when results/k7/stage1_T2.json is committed (HEAD) with decision CONTINUE (its working copy must equal HEAD), the manifest needs the three-entry T2 arm;
+on the real pinned M1-dev file (sha256 REAL_DEV_SHA) --out is REQUIRED: without it the gate refuses before computing anything and prints no statistics.
 Arms: base "" | INC = vsp_sft_r2, _s1, _s2 | E9 = the nine round-6 adapters (imp_k7_ensemble) | T1 = vsp_k7_t1[_s1|_s2] | T2 = vsp_k7_t2[...].
 Round-6 files (base, INC, E9) are accepted ONLY when the sha256 of the result and of the provenance equal the pins in
 acceptance/improve/k7_pins.json round6_dev (their provenance carries git.ref refs/heads/k6). Every new file (T1, T2) must carry git.ref
@@ -73,6 +78,11 @@ PREREG_REL = "acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md"   # the one pr
 HEX64 = re.compile(r"[0-9a-f]{64}")
 FORBIDDEN_FILES = ("results/m1_cases.json", "results/m1_test_cases.json", "results/vsp_dev2_cases.json", "results/vsp_dev3_cases.json")
 ARM_KEYS = {"base", "INC", "E9", "T1", "T2"}
+REAL_DEV_SHA = "1ec791a05239c7ea05f4202d1ed45a1c592417e907809ffd36117378740fead2"   # the real pinned results/m1_dev_cases.json: statistics on it only for a decision that is WRITTEN (--out)
+STAGE1_REL = "results/k7/stage1_%s.json"   # written by --stage1 T1|T2 and committed; a committed CONTINUE obliges the manifest to carry that challenger's arm
+LEDGER_SET = "m1dev"
+LEDGER_STATUS = ("registered", "defect")
+LEDGER_KEYS = {"run_id", "tag", "set", "status", "evidence"}
 VOID_REL = "results/vsp_sft_k7t_void.json"   # committed evidence that T1 is void (fewer than 300 pairs survived): then no T1 arm is accepted
 
 
@@ -220,6 +230,89 @@ def git_tracked_clean(root, path, want=PREREG_REL):
         raise Refused("the pre-registration is not tracked by git in this repository")
     if subprocess.run(["git", "-C", str(root), "diff", "--quiet", "HEAD", "--", str(p.resolve())], capture_output=True).returncode != 0:
         raise Refused("the pre-registration differs from HEAD")
+
+
+def need_out_on_real(csha, out):
+    """R4b: on the real pinned dev file the gate writes a decision or nothing: no --out, no computation, no printed statistic."""
+    if csha == REAL_DEV_SHA and not out:
+        raise Refused("--out is required on the real m1 dev file (a decision is written write-once; no statistics are printed without it)")
+
+
+def committed_stage1(root, tag):
+    """the parsed results/k7/stage1_<tag>.json as COMMITTED at HEAD (None when it is not in HEAD); a working copy that differs from HEAD is a refusal."""
+    rel = STAGE1_REL % tag
+    p = subprocess.run(["git", "-C", str(root), "show", f"HEAD:{rel}"], capture_output=True)
+    if p.returncode != 0:
+        return None
+    f = Path(root) / rel
+    if not f.is_file() or f.read_bytes() != p.stdout:
+        raise Refused(f"{rel} differs from HEAD (a committed stage-1 file must be unmodified)")
+    try:
+        return json.loads(p.stdout)
+    except ValueError:
+        return None
+
+
+def check_stage1_arms(arms, root):
+    """R4a: a committed stage-1 CONTINUE of a challenger obliges the manifest to carry that challenger's three-entry arm (T1 is void: not asked)."""
+    for tag in CHALLENGERS:
+        if tag == "T1" and t1_void_problem(root):
+            continue
+        st = committed_stage1(root, tag)
+        if isinstance(st, dict) and st.get("decision") == "CONTINUE" and tag not in arms:
+            raise Refused(f"{STAGE1_REL % tag} is committed with decision CONTINUE: the manifest needs the three-entry {tag} arm")
+
+
+def row_problem(r, want_set):
+    """the first rule one ci_runs row breaks, or None."""
+    if not isinstance(r, dict) or set(r) - LEDGER_KEYS or any(k not in r for k in ("run_id", "tag", "set", "status")):
+        return "a ci_runs row must be {run_id, tag, set, status[, evidence]}"
+    ev = r.get("evidence")
+    rules = ((isinstance(r["run_id"], str) and r["run_id"] != "", "a ci_runs row has no run_id string"),
+             (isinstance(r["tag"], str), "a ci_runs row tag is not a string"),
+             (r["set"] == want_set, f"a ci_runs row set is not {want_set}"),
+             (r["status"] in LEDGER_STATUS, "a ci_runs row status is not registered or defect"),
+             ("evidence" not in r or isinstance(ev, str), "a ci_runs row evidence is not a string"),
+             (r["status"] != "defect" or (isinstance(ev, str) and ev.strip() != ""), f"ci_runs defect row for run {r['run_id']} has no evidence"))
+    return next((msg for ok, msg in rules if not ok), None)
+
+
+def ledger_rows(m, want_set):
+    rows = m.get("ci_runs")
+    if not isinstance(rows, list):
+        raise Refused("manifest needs ci_runs (the run-id ledger: a list of {run_id, tag, set, status, evidence})")
+    ids = [r.get("run_id") if isinstance(r, dict) else None for r in rows]
+    for r in rows:
+        bad = row_problem(r, want_set)
+        if bad:
+            raise Refused(bad)
+    dup = sorted({i for i in ids if ids.count(i) > 1})
+    if dup:
+        raise Refused(f"ci_runs lists run_id {dup[0]} more than once")
+    return rows
+
+
+def check_ledger(m, entries, want_set):
+    """R5: every scored entry's run is REGISTERED in the ledger under the entry's own tag, and each (tag, set) has exactly one registered row."""
+    rows = ledger_rows(m, want_set)
+    seen = set()
+    for r in rows:
+        if r["status"] == "registered":
+            if (r["tag"], r["set"]) in seen:
+                raise Refused(f"ci_runs has two registered rows for tag {r['tag']!r} on {r['set']}")
+            seen.add((r["tag"], r["set"]))
+    by_id = {r["run_id"]: r for r in rows}
+    for e in entries:
+        r = by_id.get(e["run_id"])
+        if r is None or r["status"] != "registered":
+            raise Refused(f"run {e['run_id']} of {e['adapter'] or 'base'} is not registered in ci_runs")
+        if r["tag"] != e["adapter"]:
+            raise Refused(f"ci_runs registers run {e['run_id']} for tag {r['tag']!r}, but the manifest entry is tag {e['adapter']!r} (tag mismatch)")
+    return rows
+
+
+def all_entries(arms):
+    return [arms["base"]] + [e for k in arms if k != "base" for e in arms[k]]
 
 
 # ------------------------------------------------------------------ statistics
@@ -403,8 +496,8 @@ def carrier_shas(carrier, arms, pins):
     return got
 
 
-def decision_record(arms, csha, root):
-    return {"dev_cases_sha256": csha, "round6_decision_sha256": sha(Path(root) / "results" / "k6" / "gate_decision.json"),
+def decision_record(arms, csha, root, ledger):
+    return {"dev_cases_sha256": csha, "ci_runs": ledger, "round6_decision_sha256": sha(Path(root) / "results" / "k6" / "gate_decision.json"),
             "run_ids": {"base": arms["base"]["run_id"], **{k: [e["run_id"] for e in arms[k]] for k in arms if k != "base"}}}
 
 
@@ -415,10 +508,13 @@ def decide(m, out, root=ROOT):
         raise Refused(f"{out} exists (write-once)")
     pins = load_pins(root)
     cases, csha = open_dev(m["dev_cases"], pins, root)
+    need_out_on_real(csha, out)
     git_tracked_clean(root, m["pre_registration"])
     arms = m["arms"]
     check_arms(arms, root)
+    check_stage1_arms(arms, root)
     base, inc, vecs = read_arms(arms, cases, pins[DEV_KEY], pins)
+    ledger = check_ledger(m, all_entries(arms), LEDGER_SET)
     L = layout(cases)
     res = Resamples(L)
     inc_means = res.means(L, inc)
@@ -431,7 +527,7 @@ def decide(m, out, root=ROOT):
     dec = {"carrier": carrier, "route": route, "carrier_adapters": list(arm_adapters(carrier)), "carrier_adapter_sha256": carrier_shas(carrier, arms, pins), "S": {n: s["S"] for n, s in stats.items()},
            "S_halves": {n: {"H0": s["H0"], "H1": s["H1"]} for n, s in stats.items()}, "halves": L["halves"], "bootstrap": bounds,
            "flags": flags, "base_auroc": ref["base_auroc"], "length_auroc": ref["leff"], "base_bwins": ref["base_bwins"],
-           "seed_aurocs": {n: s["seeds"] for n, s in stats.items()}, **decision_record(arms, csha, root)}
+           "seed_aurocs": {n: s["seeds"] for n, s in stats.items()}, **decision_record(arms, csha, root, ledger)}
     if out:
         write_once(out, dec)
     print(f"carrier {carrier} route {route} S " + json.dumps({n: round(s["S"], 4) for n, s in stats.items()}))
@@ -449,6 +545,7 @@ def stage1(tag, m, out, root=ROOT):
         raise Refused(f"{out} exists (write-once)")
     pins = load_pins(root)
     cases, csha = open_dev(m["dev_cases"], pins, root)
+    need_out_on_real(csha, out)
     git_tracked_clean(root, m["pre_registration"])
     got = read_entry(m["seed0"], cases, CHALLENGERS[tag][0], pins[DEV_KEY])
     a = auroc(*vs(layout(cases), aligned(cases, got)))
@@ -532,7 +629,8 @@ def _selftest_world(td, repo, rnd):
         (repo / "acceptance/improve/k7_pins.json").write_text(json.dumps(pins), encoding="utf-8")
         arms = {"base": r6[""], "INC": [r6[t] for t in INC], "E9": [r6[t] for t in E9_ADAPTERS],
                 "T2": [entry(t, t2_signal, REF_K7) for t in CHALLENGERS["T2"]]}
-        return {"dev_cases": str(dev), "pre_registration": str(prereg), "arms": arms}
+        ledger = [{"run_id": e["run_id"], "tag": e["adapter"], "set": LEDGER_SET, "status": "registered"} for e in all_entries(arms)]
+        return {"dev_cases": str(dev), "pre_registration": str(prereg), "arms": arms, "ci_runs": list({r["run_id"]: r for r in ledger}.values())}
     return build
 
 

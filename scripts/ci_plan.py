@@ -12,7 +12,7 @@ Adapter name: training writes out/imp_<TAG> (ci_step.sh refuses a TAG whose adap
 overwritten); "test only" reads out/imp_<TAG>, or the base model when TAG is blank.
 """
 from __future__ import annotations
-import json, os, re, subprocess, sys
+import hashlib, json, os, re, subprocess, sys, urllib.parse, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ci_route import decide  # noqa: E402
@@ -145,22 +145,60 @@ def slug(model: str) -> str:
     return re.sub(r"[^a-z0-9.]+", "-", model.split("/")[-1].lower()).strip("-")
 
 
-def tracked_clean(path):
-    """True when the file exists, is tracked by git and is unmodified vs HEAD (a staged-only or untracked file is not)."""
-    if not os.path.isfile(path):
-        return False
+RAW_BASE = "https://raw.githubusercontent.com"   # the fetch base; CI_RAW_BASE overrides it (offline checks serve files from a local http server)
+
+
+def ci_commit():
+    """(GITHUB_REPOSITORY, GITHUB_SHA) when this run is a CI run, else None."""
+    sha, repo = os.environ.get("GITHUB_SHA", "").strip(), os.environ.get("GITHUB_REPOSITORY", "").strip()
+    return (repo, sha) if sha and repo else None
+
+
+def fetch_at_commit(path, repo, sha):
+    """the bytes of `path` as committed at `sha`; None on any failure (non-200, timeout, unreachable, empty): the caller then REFUSES (fail closed)."""
+    base = (os.environ.get("CI_RAW_BASE", "").strip() or RAW_BASE).rstrip("/")
+    try:
+        with urllib.request.urlopen(f"{base}/{repo}/{sha}/{urllib.parse.quote(path)}", timeout=20) as r:
+            body = r.read() if r.status == 200 else b""
+    except Exception:   # noqa: BLE001  (HTTPError, URLError, timeout, bad URL: every one is a refusal)
+        return None
+    return body or None
+
+
+def git_clean(path):
+    """True when the file is tracked by git and unmodified vs HEAD (a staged-only or untracked file is not)."""
     if subprocess.run(["git", "ls-files", "--error-unmatch", path], capture_output=True).returncode != 0:
         return False
     return subprocess.run(["git", "diff", "--quiet", "HEAD", "--", path], capture_output=True).returncode == 0
 
 
-def tracked_json(path):
-    """the parsed JSON of a git-tracked file that is unmodified vs HEAD; None when missing, malformed, untracked or modified."""
+def clean_bytes(path, data):
+    """CI (GITHUB_SHA and GITHUB_REPOSITORY set; the Spark checkout is an rsync copy, not a git repo): the sha256 of `data` equals the sha256 of the same path at
+    that commit on GitHub, a failed fetch is a refusal. Otherwise (local / box use, a real git repo): tracked by git and unmodified vs HEAD."""
+    ci = ci_commit()
+    if ci is None:
+        return git_clean(path)
+    want = fetch_at_commit(path, *ci)
+    return want is not None and hashlib.sha256(want).hexdigest() == hashlib.sha256(data).hexdigest()
+
+
+def tracked_clean(path):
+    """True when the file exists and is committed and unmodified (see clean_bytes)."""
     try:
-        obj = json.load(open(path))
+        data = open(path, "rb").read()
+    except OSError:
+        return False
+    return clean_bytes(path, data)
+
+
+def tracked_json(path):
+    """the parsed JSON of a committed, unmodified file (the SAME bytes are verified and parsed); None when missing, malformed, uncommitted or modified."""
+    try:
+        data = open(path, "rb").read()
+        obj = json.loads(data)
     except (OSError, ValueError):
         return None
-    return obj if tracked_clean(path) else None
+    return obj if clean_bytes(path, data) else None
 
 
 def check_k7_common(model, scorer, tag):

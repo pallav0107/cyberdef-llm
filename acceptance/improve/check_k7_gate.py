@@ -29,6 +29,13 @@ REVIEW FIXES (round 7, 2026-12-03; fail-first, see MUTATION_PROOF.md):
   F1  the decision carries carrier_adapter_sha256 = {tag: sha256 of out/imp_<tag>/adapter_model.safetensors} for EVERY carrier adapter: round-6 adapters (INC, E9)
       from k7_pins.json "adapters", K7 adapters (T1, T2) from inputs.adapter_sha256 of their m1dev provenance (written by ci_step.sh provenance). A carrier
       adapter whose sha256 is missing or not 64 lower-case hex digits is a refusal (exit 2, no decision). A non-carrier arm needs none.
+  R4a stage-1 completeness: results/k7/stage1_T2.json COMMITTED (HEAD) with decision CONTINUE obliges the manifest to carry the three-entry T2 arm ("three-entry T2");
+      a committed STOP, or a file that is not committed, obliges nothing; a working copy that differs from HEAD is a refusal ("differs from HEAD").
+  R4b real-file --out: when the manifest's dev cases file is the real pinned M1-dev file (sha256 REAL_DEV below) --out is REQUIRED: without it exit 2 ("--out is required"),
+      nothing on stdout, no statistic computed (the refusal comes before any result file is read). Synthetic fixtures (any other pinned dev sha) may omit --out.
+  R5  run-id ledger: manifest "ci_runs" = [{"run_id": str, "tag": str ("" = base), "set": "m1dev", "status": "registered" | "defect", "evidence": str (required and non-empty
+      for defect)}]. Refused unless every arm entry's run_id is a "registered" row with the entry's adapter as tag and set m1dev (a round-6 arm's run_id must also equal its
+      provenance ci.run_id), each (tag, set) has exactly one registered row, no run_id is listed twice. The decision records the ledger verbatim as "ci_runs".
   F2  pre_registration must be EXACTLY <repo>/acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md (tracked, unmodified vs HEAD); any other tracked clean file is
       refused, in the decision and in --stage1 alike.
 """
@@ -53,6 +60,15 @@ import k7_common as C  # noqa: E402
 K = C.K6
 ROOT = C.ROOT
 TOL_PAIR, TOL_CLUSTER = 0.012, 0.02
+REAL_DEV = "1ec791a05239c7ea05f4202d1ed45a1c592417e907809ffd36117378740fead2"   # sha256 of the real results/m1_dev_cases.json (k7_pins.json), independent of the gate's own copy
+
+
+def ledger_for(arms, set_name="m1dev"):
+    """the default run-id ledger of a manifest: one registered row per distinct run of its arm entries (the INC entries are also E9 entries)."""
+    rows = {}
+    for e in [arms["base"]] + [x for k, v in arms.items() if k != "base" for x in v]:
+        rows.setdefault(e["run_id"], {"run_id": e["run_id"], "tag": e["adapter"], "set": set_name, "status": "registered"})
+    return list(rows.values())
 
 
 class Leak(C.FixtureError):
@@ -248,12 +264,12 @@ class World:
             arms["T2"] = T2
         arms = copy.deepcopy(arms)   # a private copy of every entry: a hook edits THIS manifest, never the dicts the world's other cases build theirs from
         self._snap = self.snapshot()
-        m = {"dev_cases": str(dev or self.dev_path), "pre_registration": str(prereg or self.tree / C.PREREG_REL), "arms": arms}
+        m = {"dev_cases": str(dev or self.dev_path), "pre_registration": str(prereg or self.tree / C.PREREG_REL), "arms": arms, "ci_runs": ledger_for(arms)}
         if hook:
             hook(m)
         return m
 
-    def run(self, m, out=None, precreate=None, args=None, pins_drop=None):
+    def run(self, m, out=None, precreate=None, args=None, pins_drop=None, no_out=False):
         self.write_pins(pins_drop)
         self.lab.n += 1
         d = self.dir / f"run{self.lab.n}"
@@ -263,7 +279,7 @@ class World:
         out = Path(out) if out else d / "decision.json"
         if precreate is not None:
             out.write_text(precreate, encoding="utf-8")
-        rc, so, se = C.run_script(self.tree / "scripts/imp_k7_gate.py", (args or []) + ["--manifest", str(mp), "--out", str(out)], self.tree)
+        rc, so, se = C.run_script(self.tree / "scripts/imp_k7_gate.py", (args or []) + ["--manifest", str(mp)] + ([] if no_out else ["--out", str(out)]), self.tree)
         snap, self._snap = self._snap, None
         if snap is not None and snap != self.snapshot():
             raise Leak(f"world {self.name}: building or running a manifest changed state shared with the world's other cases (a base / INC / E9 / round-6 entry or file)")
@@ -366,6 +382,8 @@ def dec_problem(dec, w, m, v, carrier, route, cands):
             want_ids[k] = [e["run_id"] for e in arms[k]]
     if dec.get("run_ids") != want_ids:
         return f"run_ids {dec.get('run_ids')!r}, want {want_ids!r}"
+    if dec.get("ci_runs") != m["ci_runs"]:
+        return f"ci_runs {dec.get('ci_runs')!r}, want the manifest ledger verbatim {m['ci_runs']!r}"
     if dec.get("round6_decision_sha256") != C.sha256_file(w.tree / "results/k6/gate_decision.json"):
         return f"round6_decision_sha256 {dec.get('round6_decision_sha256')!r}"
     bs = dec.get("bootstrap")
@@ -919,6 +937,122 @@ def suite(gate, scripts, only=None):
     refuse_case("REFUSE_EXISTING_OUT", "an existing --out is refused and left untouched", W, precreate="KEEP", says=r"exists \(write-once\)")
     # the refusals above must have left W's arms exactly as built: the unedited W manifest is still decided, and equals the checker's own reference
     baseline("BASELINE_W", "W after every refusal case", W)
+    # ---------------------------------------------------------- R5: the run-id ledger (ci_runs); a fresh world, every refusal for its own message, a baseline after
+    Wl = lab.world("k7led")
+
+    def led(fn):
+        """a hook editing the rows of the manifest's ledger (the manifest holds its own deep copy)."""
+        return lambda m: fn(m["ci_runs"])
+
+    def row_of(rows, tag):
+        return next(r for r in rows if r["tag"] == tag)
+
+    def extra_row(**kw):
+        return led(lambda rows: rows.append({"run_id": "99001", "tag": "vsp_sft_r2", "set": "m1dev", "status": "registered", **kw}))
+
+    def swap_tags(rows):
+        a, b = row_of(rows, "vsp_sft_r2"), row_of(rows, "vsp_sft_r2_s1")
+        a["tag"], b["tag"] = b["tag"], a["tag"]
+
+    def defect(rows):
+        row_of(rows, "vsp_sft_r2_s1").update(status="defect", evidence="the run crashed after scoring")
+    for desc, hook, says in (
+            ("no ci_runs at all", lambda m: m.pop("ci_runs"), "manifest needs ci_runs"),
+            ("ci_runs is not a list", lambda m: m.update(ci_runs={"run_id": "1"}), "manifest needs ci_runs"),
+            ("the run of INC seed 1 is absent from the ledger", led(lambda r: r.remove(row_of(r, "vsp_sft_r2_s1"))), r"run \d+ of vsp_sft_r2_s1 is not registered"),
+            ("the run of the base is absent from the ledger", led(lambda r: r.remove(row_of(r, ""))), r"run \d+ of base is not registered"),
+            ("an empty ledger", led(lambda r: r.clear()), "is not registered in ci_runs"),
+            ("the INC run is in the ledger only as a defect (evidence given)", led(defect), r"run \d+ of vsp_sft_r2_s1 is not registered"),
+            ("two registered rows for vsp_sft_r2", extra_row(), "two registered rows for tag 'vsp_sft_r2'"),
+            ("two registered rows for the base", extra_row(tag=""), "two registered rows for tag ''"),
+            ("a defect row without an evidence key", extra_row(status="defect"), "defect row for run 99001 has no evidence"),
+            ("a defect row with empty evidence", extra_row(status="defect", evidence=""), "defect row for run 99001 has no evidence"),
+            ("a defect row with blank evidence", extra_row(status="defect", evidence="  "), "defect row for run 99001 has no evidence"),
+            ("a defect row whose evidence is not a string", extra_row(status="defect", evidence=5), "evidence is not a string"),
+            ("a registered row under another tag (a tag nobody scored)", led(lambda r: row_of(r, "vsp_sft_r2").update(tag="vsp_sft_zz")), "tag mismatch"),
+            ("the tags of two registered runs swapped (each tag still has one registered row)", led(swap_tags), "tag mismatch"),
+            ("a ledger row of set m1test in the dev gate", extra_row(set="m1test", tag="vsp_sft_zz"), "set is not m1dev"),
+            ("a ledger row with another status", extra_row(status="ok", tag="vsp_sft_zz"), "status is not registered or defect"),
+            ("a ledger row with an extra key", extra_row(note="x", tag="vsp_sft_zz"), "must be {run_id"),
+            ("a ledger row whose run_id is an int", extra_row(run_id=99001, tag="vsp_sft_zz"), "no run_id string"),
+            ("a ledger row whose tag is null", extra_row(tag=None), "tag is not a string"),
+            ("a run_id listed twice", led(lambda r: r.append(dict(r[0]))), "more than once"),
+            ("an entry run_id differs from the pinned round-6 provenance ci.run_id (the ledger follows the entry)",
+             lambda m: (m["arms"]["INC"][0].update(run_id="123"), row_of(m["ci_runs"], "vsp_sft_r2").update(run_id="123")), "run_id differs from the provenance ci.run_id")):
+        refuse_case("REFUSE_LEDGER", desc, Wl, hook=hook, says=says)
+    decide_case("LEDGER_DEFECT_OK", "a defect row WITH evidence next to the registered row of its tag is accepted; the decision records the ledger verbatim", Wl,
+                expect=("INC", "INCUMBENT"), hook=extra_row(status="defect", evidence="OOM at step 40, no result file"))
+    decide_case("LEDGER_T2", "a T2 arm: its three runs are registered (m1dev) and recorded", Wl, T2=lo(Wl, 0.86), expect=("T2", "SCREEN-80"))
+    refuse_case("REFUSE_LEDGER", "a T2 arm whose seed-1 run is not in the ledger", Wl, T2=lo(Wl, 0.86), hook=led(lambda r: r.remove(row_of(r, "vsp_k7_t2_s1"))),
+                says=r"run \d+ of vsp_k7_t2_s1 is not registered")
+    baseline("BASELINE_LEDGER", "Wl after the ledger refusals", Wl)
+
+    # ---------------------------------------------------------- R4a: a committed stage-1 CONTINUE obliges the T2 arm
+    def stage1_put(name, text, commit=True):
+        w = lab.world(name)
+        K.put(w.tree / "results/k7/stage1_T2.json", text)
+        if commit:
+            K.commit_all(w.tree, "stage-1 file")
+        return w
+    CONT_TXT, STOP_TXT = json.dumps({"decision": "CONTINUE", "tag": "T2", "seed0_auroc": 0.74}), json.dumps({"decision": "STOP", "tag": "T2", "seed0_auroc": 0.70})
+
+    def stage1_obligation():
+        w = stage1_put("s1cont", CONT_TXT)
+        refuse_case("REFUSE_STAGE1_OPEN", "stage1_T2.json is committed with CONTINUE and the manifest has no T2 arm", w, says="three-entry t2")
+        refuse_case("REFUSE_STAGE1_OPEN", "the same, with the INC and E9 arms complete", w, e9=True, says="stage1_t2.json is committed with decision continue")
+        decide_case("STAGE1_OPEN_OK", "stage1_T2.json committed with CONTINUE and a three-entry T2 arm: decided", w, T2=lo(w, 0.86), expect=("T2", "SCREEN-80"))
+        refuse_case("REFUSE_STAGE1_OPEN", "CONTINUE committed and a T2 arm with two entries", w, T2=lo(w, 0.86), hook=lambda m: m["arms"]["T2"].pop(), says="exactly 3 entries")
+        w2 = stage1_put("s1stop", STOP_TXT)
+        decide_case("STAGE1_STOP_OK", "stage1_T2.json committed with STOP obliges nothing: no T2 arm, the incumbent", w2, expect=("INC", "INCUMBENT"))
+        w3 = stage1_put("s1untracked", CONT_TXT, commit=False)
+        decide_case("STAGE1_UNCOMMITTED_OK", "a CONTINUE file that is NOT committed obliges nothing (the order rule of ci_plan refuses the stage-2 plans)", w3, expect=("INC", "INCUMBENT"))
+
+        def edited(name, head_text, work_text):
+            we = stage1_put(name, head_text)
+            f = we.tree / "results/k7/stage1_T2.json"
+            try:
+                K.put(f, work_text)
+                refuse_case("REFUSE_STAGE1_EDIT", f"stage1_T2.json committed as {head_text[:24]}... and edited in the working tree to {work_text[:24]}...", we, says="differs from head")
+                f.unlink()
+                refuse_case("REFUSE_STAGE1_EDIT", "stage1_T2.json committed with CONTINUE and deleted from the working tree", we, says="differs from head")
+            finally:
+                K.put(f, head_text)
+            return we
+        edited("s1edit", CONT_TXT, STOP_TXT)
+        edited("s1edit2", STOP_TXT, CONT_TXT)
+    guard("REFUSE_STAGE1_OPEN", "stage-1 completeness", stage1_obligation)
+
+    # ---------------------------------------------------------- R4b: on the real pinned dev file --out is required (no statistics without a written decision)
+    def real_dev():
+        real = ROOT / C.DEV_KEY
+        if not real.is_file() or C.sha256_file(real) != REAL_DEV:
+            raise C.FixtureError(f"{real} is not the real pinned M1-dev file ({REAL_DEV[:12]}...): the real-file --out cases cannot run")
+        w = lab.world("realdev")
+        pin_real = lambda p: p.__setitem__(C.DEV_KEY, REAL_DEV)  # noqa: E731
+
+        def go(desc, m, no_out, args=None):
+            return desc, w.run(m, args=args, pins_drop=pin_real, no_out=no_out)
+        for desc, m, args in (("a decision manifest", w.manifest(dev=real), None),
+                              ("a stage-1 manifest", {"dev_cases": str(real), "pre_registration": str(w.tree / C.PREREG_REL), "seed0": w.chal("T2", [K.model_scores(w.cases, 0.8, 7)])[0]}, ["--stage1", "T2"])):
+            _, (rc, so, se, dec, out) = go(desc, m, True, args)
+            if rc != 2 or so.strip() or out.is_file() or "Traceback" in se or says_problem(se, "--out is required"):
+                fail("REFUSE_REAL_NOOUT", f"{desc} on the real dev file without --out: exit {rc} (want 2), stdout {so.strip()[:80]!r} (want none), output={out.is_file()}, "
+                                          f"{says_problem(se, '--out is required') or ''} stderr {se.strip()[-120:]!r}")
+            _, (rc, so, se, dec, out) = go(desc, m, False, args)
+            if rc != 2 or so.strip() or "--out is required" in se.lower() or "Traceback" in se or not se.strip():
+                fail("REAL_OUT_OK", f"{desc} on the real dev file WITH --out must pass the --out rule (then it is refused for the fixture's own provenance): exit {rc}, "
+                                    f"stdout {so.strip()[:80]!r}, stderr {se.strip()[-120:]!r}")
+            elif says_problem(se, "cases_file_sha256 is not the pinned m1 dev sha"):
+                fail("REAL_OUT_OK", f"{desc}: {says_problem(se, 'cases_file_sha256 is not the pinned m1 dev sha')} (nothing real may be scored here) stderr {se.strip()[-120:]!r}")
+    guard("REFUSE_REAL_NOOUT", "real dev file needs --out", real_dev)
+
+    def synthetic_no_out():
+        w = lab.world("k7noout")
+        rc, so, se, dec, out = w.run(w.manifest(), no_out=True)
+        if rc != 0 or "carrier" not in so or out.is_file():
+            fail("SYNTH_NOOUT_OK", f"a synthetic fixture without --out: exit {rc} (want 0, a printed decision line, no file), stdout {so.strip()[:80]!r}, stderr {se.strip()[-100:]!r}")
+    guard("SYNTH_NOOUT_OK", "synthetic fixture without --out", synthetic_no_out)
+
     # ---------------------------------------------------------- T1 void (the pre-registered void rule, applied 2026-12-03)
     # CURRENT_PLAN.md: "If fewer than 300 pairs survive, T1 is void". With results/vsp_sft_k7t_void.json COMMITTED, no T1 arm and no T1 stage-1 file is accepted;
     # the evidence is read from HEAD, so deleting or editing the working copy changes nothing. T2 still works.

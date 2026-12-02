@@ -49,13 +49,17 @@ REVIEW FIXES (round 7, 2026-12-03; each is fail-first, see MUTATION_PROOF.md):
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
+import http.server
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -94,6 +98,8 @@ DUMP = ("import json,sys; sys.path.insert(0,'scripts'); import ci_plan as c; "
 
 
 ORDER_FILES = (C.PREREG_REL, C.ATTEST_REL)
+CI_KEYS = ("GITHUB_SHA", "GITHUB_REPOSITORY", "CI_RAW_BASE")   # the CI-mode switches: git-mode cases must not inherit them from the environment this checker runs in
+CI_REPO, CI_SHA = "acme/cyberdef-lm", "0123456789abcdef0123456789abcdef01234567"
 
 
 def make_tree(scripts_dir, decision=None, mode="committed", stage1=None, order="all"):
@@ -158,7 +164,7 @@ def dec(carrier="T1", adapters=None, route="SCREEN-80"):
 
 
 def plan(tree, **env):
-    e = {k: v for k, v in os.environ.items() if k not in ("MACHINE", "MODEL", "STEPS", "TAG", "TEST_SET", "SCORER", "DATA", "TRAIN_FLAGS")}
+    e = {k: v for k, v in os.environ.items() if k not in ("MACHINE", "MODEL", "STEPS", "TAG", "TEST_SET", "SCORER", "DATA", "TRAIN_FLAGS") + CI_KEYS}
     e.update({"MACHINE": "spark", "MODEL": MODEL, **env})
     p = subprocess.run([sys.executable, "-I", str(tree / "scripts/ci_plan.py")], cwd=tree, env=e, capture_output=True, text=True, timeout=120)
     return p.returncode, p.stdout + p.stderr
@@ -440,13 +446,152 @@ def pins_fail(path):
     return F
 
 
+# ------------------------------------------------------------------ R1: CI mode on a non-git checkout (Spark runs an rsync copy, not a git repository)
+class _Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+class RawServer:
+    """a local stand-in for raw.githubusercontent.com: python's http.server on 127.0.0.1 serving <root>/<base>/<owner>/<repo>/<sha>/<path>."""
+
+    def __init__(self):
+        self.root = K.tmpdir("k7raw_")
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Quiet, directory=str(self.root)))
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.n = 0
+
+    def publish(self, files):
+        """a fresh base URL (the CI_RAW_BASE value) serving `files` {rel: str | bytes | None} at CI_REPO / CI_SHA; None = the path is absent (404)."""
+        self.n += 1
+        for rel, body in files.items():
+            if body is not None:
+                f = self.root / f"b{self.n}" / CI_REPO / CI_SHA / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(body if isinstance(body, bytes) else body.encode("utf-8"))
+        return f"http://127.0.0.1:{self.httpd.server_address[1]}/b{self.n}"
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        K.rm(self.root)
+
+
+def dead_base():
+    """a CI_RAW_BASE nobody listens on (connection refused)."""
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return f"http://127.0.0.1:{port}"
+
+
+def ci_serve(ci, data, rel="results/k7/gate_decision.json"):
+    """(server, mode) + the local bytes of `rel` -> the CI environment of a step_world: what the server holds at GITHUB_SHA follows `mode`."""
+    srv, mode = ci
+    body = {"same": data, "differ": data + b"\n ", "absent": None, "empty": b"", "dead": data}[mode]
+    base = dead_base() if mode == "dead" else srv.publish({rel: body})
+    return {"GITHUB_SHA": CI_SHA, "GITHUB_REPOSITORY": CI_REPO, "CI_RAW_BASE": base}
+
+
+def ci_tree(scripts_dir, files, git=False):
+    """a temp folder holding scripts/ci_plan.py + ci_route.py and `files`; a git repo (committed) only when git=True, else provably NOT a git repo."""
+    t = K.tmpdir("k7ci_")
+    (t / "scripts").mkdir()
+    for f in ("ci_plan.py", "ci_route.py"):
+        shutil.copy(Path(scripts_dir) / f, t / "scripts" / f)
+    for rel, text in files.items():
+        K.put(t / rel, text)
+    if git:
+        K.init_repo(t)
+        K.commit_all(t)
+    elif K.git(t, "rev-parse", "--git-dir").returncode == 0:
+        raise C.FixtureError(f"{t} is inside a git repository: the non-git CI fixture is void")
+    return t
+
+
+def ci_fail(scripts_dir):
+    """R1: with GITHUB_SHA and GITHUB_REPOSITORY set, "committed and unmodified" = sha256 equal to the file served at that commit (CI_RAW_BASE), in a folder that is NOT a
+    git repo; a differing, absent (404), empty or unreachable copy refuses; git is never consulted in CI mode."""
+    F = []
+    srv = RawServer()
+    ptxt = "# fixture pre-registration\n"
+    st1 = "results/k7/stage1_T2.json"
+    files = {C.PREREG_REL: ptxt, C.ATTEST_REL: '{"test_unread": true}\n', GATE_REL: json.dumps(dec("INC")), st1: json.dumps({"decision": "CONTINUE"})}
+    dev0 = dict(STEPS="train + test", TAG="vsp_k7_t2", DATA=D_T2, TEST_SET=DEV7, TRAIN_FLAGS="--seed 0")
+    dev1 = dict(STEPS="train + test", TAG="vsp_k7_t2_s1", DATA=D_T2, TEST_SET=DEV7, TRAIN_FLAGS="--seed 1")
+    tst = dict(STEPS="test only", TAG="vsp_sft_r2", TEST_SET=TEST7)
+
+    def case(label, expect_ok, served=None, local=None, git=False, base=None, env_over=None, needle=None, must=None, **env):
+        code = label.split(":")[0]
+        try:
+            t = ci_tree(scripts_dir, {**files, **(local or {})}, git)
+            try:
+                e = {"GITHUB_SHA": CI_SHA, "GITHUB_REPOSITORY": CI_REPO, "CI_RAW_BASE": base or srv.publish({**files, **(served or {})}), **(env_over or {})}
+                rc, out = plan(t, **{k: v for k, v in {**e, **env}.items() if v is not None})
+            finally:
+                K.rm(t)
+        except C.FixtureError as exc:
+            F.append(("FIXTURE", f"{label}: {exc}"))
+            return
+        ok = (rc == 0) if expect_ok else (rc != 0 and "Traceback" not in out)
+        ok = ok and (not needle or needle.lower() in out.lower()) and (not must or must in out)
+        if not ok:
+            want = "0" if expect_ok else "a refusal"
+            F.append((code, " ".join(f"{label}: exit {rc} (want {want}{' with ' + repr(needle) if needle else ''}) {out.strip()[-150:]}".split())[:280]))
+    try:
+        dev_m, test_m = "m1dev=results/m1_dev_cases.json", "m1test=results/m1_test_cases.json"
+        case("CI_OK: m1dev T2 seed 0, every served copy equals the local file, no git", True, must=dev_m, **dev0)
+        case("CI_OK: m1dev T2 stage 2, the stage-1 CONTINUE equals the served copy", True, must=dev_m, **dev1)
+        case("CI_OK: m1test, the INC decision equals the served copy", True, must=test_m, **tst)
+        case("CI_OK: m1test, the base model", True, must=test_m, **dict(tst, TAG=""))
+        for rel, what, want in ((C.PREREG_REL, "the pre-registration", "VSP_SFT_R7_PREREG"), (C.ATTEST_REL, "the attestation", "test_unread_attestation")):
+            for lab, kw in (("is edited locally", {"local": {rel: files[rel] + "edited\n"}}), ("is served differently", {"served": {rel: files[rel] + "other\n"}}),
+                            ("is absent at the commit (404)", {"served": {rel: None}}), ("is served empty", {"served": {rel: ""}})):
+                case(f"CI_REFUSE: m1dev T2 seed 0, {what} {lab}", False, needle=want, **kw, **dev0)
+                case(f"CI_REFUSE: m1test, {what} {lab}", False, needle=want, **kw, **tst)
+        case("CI_REFUSE: m1dev T2 seed 0, the pre-registration is empty both locally and at the commit (an empty body is a failed fetch)", False,
+             local={C.PREREG_REL: ""}, served={C.PREREG_REL: ""}, needle="VSP_SFT_R7_PREREG", **dev0)
+        case("CI_REFUSE: m1test, the attestation is empty both locally and at the commit", False, local={C.ATTEST_REL: ""}, served={C.ATTEST_REL: ""},
+             needle="test_unread_attestation", **tst)
+        for lab, kw in (("is edited locally", {"local": {GATE_REL: files[GATE_REL] + " "}}), ("is served differently", {"served": {GATE_REL: files[GATE_REL] + " "}}),
+                        ("is absent at the commit (404)", {"served": {GATE_REL: None}}), ("is served empty", {"served": {GATE_REL: ""}})):
+            case(f"CI_REFUSE: m1test, the gate decision {lab}", False, needle=M_NEEDS, **kw, **tst)
+            case(f"CI_REFUSE: m1test base, the gate decision {lab}", False, needle=M_NEEDS, **kw, **dict(tst, TAG=""))
+        for lab, kw in (("is edited locally", {"local": {st1: files[st1] + " "}}), ("is served differently", {"served": {st1: json.dumps({"decision": "STOP"})}}),
+                        ("is absent at the commit (404)", {"served": {st1: None}}), ("is served empty", {"served": {st1: ""}})):
+            case(f"CI_REFUSE: m1dev T2 stage 2, the stage-1 file {lab}", False, needle=M_STAGE, **kw, **dev1)
+        for lab, kw in (("m1dev seed 0", dev0), ("m1dev stage 2", dev1), ("m1test", tst)):
+            case(f"CI_UNREACHABLE: {lab}, the server is down (fail closed, not a warning)", False, base=dead_base(), **kw)
+        case("CI_UNREACHABLE: the commit sha is not the one served (404 for every file)", False, env_over={"GITHUB_SHA": "f" * 40}, **dev0)
+        case("CI_UNREACHABLE: another repository (404 for every file)", False, env_over={"GITHUB_REPOSITORY": "acme/other"}, **tst)
+        # CI mode never falls back to git: a clean, committed git checkout whose files do NOT equal the served commit is refused
+        case("CI_NO_GIT_FALLBACK: a clean git repo, m1dev, the pre-registration served differently", False, git=True, served={C.PREREG_REL: "other\n"},
+             needle="VSP_SFT_R7_PREREG", **dev0)
+        case("CI_NO_GIT_FALLBACK: a clean git repo, m1test, the attestation absent at the commit", False, git=True, served={C.ATTEST_REL: None},
+             needle="test_unread_attestation", **tst)
+        case("CI_NO_GIT_FALLBACK: a clean git repo, m1test, the decision served differently", False, git=True, served={GATE_REL: "{}"}, needle=M_NEEDS, **tst)
+        case("CI_NO_GIT_FALLBACK: a clean git repo, server down", False, git=True, base=dead_base(), **dev0)
+        case("CI_NO_GIT_FALLBACK: a clean git repo whose files equal the served commit is allowed", True, git=True, must=dev_m, **dev0)
+        # not CI (git mode): a non-git folder cannot show the files committed, so every round-7 plan is refused there; a clean git repo is allowed
+        for lab, over in (("no CI variables", {"GITHUB_SHA": None, "GITHUB_REPOSITORY": None, "CI_RAW_BASE": None}), ("GITHUB_REPOSITORY unset", {"GITHUB_REPOSITORY": None}),
+                          ("GITHUB_SHA unset", {"GITHUB_SHA": None})):
+            case(f"CI_NOT_CI: a non-git folder, {lab}, is refused (git mode)", False, env_over=over, needle="VSP_SFT_R7_PREREG", **dev0)
+            case(f"CI_NOT_CI: a clean git repo, {lab}, is allowed (git mode)", True, git=True, env_over=over, must=dev_m, **dev0)
+    finally:
+        srv.close()
+    return F
+
+
 # ------------------------------------------------------------------ scripts/ci_step.sh
 def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None, pinned_in_k6_only=False, cases_bad=False, decision=None, dec_mode="committed",
-               pin_sha=None):
+               pin_sha=None, ci=None):
     """run `ci_step.sh test` in a temp repo; (exit code, output, the existing result's bytes afterwards or None).
     adapter: ok | bad | absent; existing: tag whose result file already exists ('' = the slug's).
     decision: None (no results/k7/gate_decision.json) or the carrier_adapter_sha256 map the committed decision carries ("good" = the adapter's sha256);
-    dec_mode: committed | untracked | modified; pin_sha: the k7 pin of the tag instead of the adapter's sha256 (a disagreeing pin)."""
+    dec_mode: committed | untracked | modified; pin_sha: the k7 pin of the tag instead of the adapter's sha256 (a disagreeing pin).
+    ci: (RawServer, mode) = CI mode on a NON-git folder (the Spark checkout): GITHUB_SHA / GITHUB_REPOSITORY / CI_RAW_BASE are set and the decision is served at that
+    commit as: same | differ | absent | empty | dead (the server is unreachable)."""
     t = K.tmpdir("k7step_")
     try:
         good = b"adapter-weights"
@@ -470,11 +615,17 @@ def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None, pi
             a.write_bytes(good if adapter == "ok" else b"tampered")
         if decision is not None:
             gsha = hashlib.sha256(good).hexdigest()
-            K.init_repo(t)
+            if ci is None:
+                K.init_repo(t)
             K.write_json(t / "results/k7/gate_decision.json", {"carrier": "T2", "carrier_adapters": [tag],
                                                                  "carrier_adapter_sha256": {k: (gsha if v == "good" else v) for k, v in decision.items()}})
-            K.commit_all(t)
-            if dec_mode == "untracked":
+            if ci is not None:
+                ci_env = ci_serve(ci, (t / "results/k7/gate_decision.json").read_bytes())
+            else:
+                K.commit_all(t)
+            if ci is not None:
+                pass
+            elif dec_mode == "untracked":
                 K.git(t, "rm", "-q", "--cached", "results/k7/gate_decision.json")
                 K.git(t, "commit", "-q", "-m", "untrack")
             elif dec_mode == "modified":
@@ -489,9 +640,11 @@ def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None, pi
         if existing is not None:
             res = t / "results" / f"ci_ev_{existing or slug}_{key}.json"
             res.write_bytes(b"EXISTING")
-        env = {k: v for k, v in os.environ.items() if k not in ("P_adapter_tag", "P_test_sets")}
+        env = {k: v for k, v in os.environ.items() if k not in ("P_adapter_tag", "P_test_sets") + CI_KEYS}
         env.update({"MACHINE": "spark", "CYBERDEF_REPO": str(t), "RUNNER_TEMP": str(rt), "GITHUB_STEP_SUMMARY": "/dev/null",
                     "CYBERDEF_PY": "/bin/false", "GITHUB_RUN_ID": "1"})
+        if ci is not None and decision is not None:
+            env.update(ci_env)
         p = subprocess.run(["bash", str(t / "scripts/ci_step.sh"), "test"], cwd=t, env=env, capture_output=True, text=True, timeout=120)
         return p.returncode, p.stdout + p.stderr, (res.read_bytes() if res is not None and res.exists() else None)
     finally:
@@ -574,6 +727,19 @@ def step_fail(path):
     case("STEP_DECISION_MODIFIED", "m1test, the decision file is modified vs HEAD (adapter matches it and the k7 pin)", "m1test", t2, "adapter", decision=DEC_OK, dec_mode="modified")
     case("STEP_DECISION_DEV", "m1dev ignores the decision (the adapter is trained in the run)", "m1dev", t2, "pass", pinned=False, decision={t2: "0" * 64})
     case("STEP_DECISION_BLANK", "m1test, blank tag: the base model has no adapter sha256", "m1test", "", "pass", decision=DEC_OK)
+    # ---- R1: CI mode on a NON-git checkout (Spark): the decision must equal the file served at GITHUB_SHA; a failed fetch refuses
+    srv = RawServer()
+    try:
+        case("STEP_CI_OK", "CI, non-git folder: the decision equals the file at GITHUB_SHA", "m1test", t2, "pass", pinned=False, decision=DEC_OK, ci=(srv, "same"))
+        case("STEP_CI_OK", "CI, non-git folder: decision and k7 pin agree", "m1test", t2, "pass", decision=DEC_OK, ci=(srv, "same"))
+        for mode, what in (("differ", "the local decision differs from the file at GITHUB_SHA"), ("absent", "the decision is absent at GITHUB_SHA (404)"),
+                           ("empty", "the file at GITHUB_SHA is empty"), ("dead", "the server is unreachable")):
+            case("STEP_CI_REFUSE", f"CI, non-git folder: {what}", "m1test", t2, "adapter", pinned=False, decision=DEC_OK, ci=(srv, mode))
+            case("STEP_CI_REFUSE", f"CI, non-git folder: {what} (adapter also pinned: the pin cannot rescue an unverified decision)", "m1test", t2, "adapter",
+                 decision=DEC_OK, ci=(srv, mode))
+        case("STEP_CI_DEV", "CI: m1dev ignores the decision (the adapter is trained in the run)", "m1dev", t2, "pass", pinned=False, decision=DEC_OK, ci=(srv, "dead"))
+    finally:
+        srv.close()
     return F
 
 
@@ -633,7 +799,7 @@ def main(argv=None):
     ap.add_argument("--scripts-dir", default=str(ROOT / "scripts"))
     a = ap.parse_args(argv)
     sd = Path(a.scripts_dir)
-    F = run(sd) + workflow_fail(sd.parent) + void_fail(ROOT) + pins_fail(ROOT / C.PINS_REL) + step_fail(sd / "ci_step.sh") + prov_fail(sd / "ci_step.sh")
+    F = run(sd) + workflow_fail(sd.parent) + void_fail(ROOT) + pins_fail(ROOT / C.PINS_REL) + step_fail(sd / "ci_step.sh") + prov_fail(sd / "ci_step.sh") + ci_fail(sd)
     return C.report("check_k7_plan", F)
 
 

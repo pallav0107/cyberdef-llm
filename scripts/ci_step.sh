@@ -53,10 +53,21 @@ k7_pin() {   # sha256 pinned for a round-7 file in acceptance/improve/k7_pins.js
 k7_adapter_pin() {   # sha256 pinned for an adapter's adapter_model.safetensors in acceptance/improve/k7_pins.json ("" when absent)
   python3 -c "import json, sys; print((json.load(open('acceptance/improve/k7_pins.json')).get('adapters') or {}).get(sys.argv[1], ''))" "$1" 2>/dev/null
 }
-k7_decision_sha() {   # sha256 the TRACKED, unmodified K7 gate decision records for a carrier adapter ("" when there is no decision or it lists none); returns 3 when the decision file exists but is untracked, modified or unreadable
+k7_committed_clean() {   # file: 0 when it is committed and unmodified. CI (GITHUB_SHA + GITHUB_REPOSITORY set; Spark's checkout is an rsync copy, not a git repo): sha256 of the file == sha256 of the same path at that commit, a failed fetch refuses. Else git tracked and unmodified vs HEAD
+  local f=$1 tmp code
+  [ -f "$f" ] || return 1
+  if [ -n "${GITHUB_SHA:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+    tmp=$(mktemp) || return 1
+    code=$(curl -sS --max-time 20 -o "$tmp" -w '%{http_code}' "${CI_RAW_BASE:-https://raw.githubusercontent.com}/$GITHUB_REPOSITORY/$GITHUB_SHA/$f" 2>/dev/null) || code=000
+    if [ "$code" = 200 ] && [ -s "$tmp" ] && [ "$(sha256sum "$tmp" | cut -c1-64)" = "$(sha256sum "$f" | cut -c1-64)" ]; then rm -f "$tmp"; return 0; fi
+    rm -f "$tmp"; return 1
+  fi
+  git ls-files --error-unmatch "$f" >/dev/null 2>&1 && git diff --quiet HEAD -- "$f" 2>/dev/null
+}
+k7_decision_sha() {   # sha256 the committed, unmodified K7 gate decision records for a carrier adapter ("" when there is no decision or it lists none); returns 3 when the decision file exists but is not committed and unmodified (see k7_committed_clean) or is unreadable
   local f=results/k7/gate_decision.json
   [ -e "$f" ] || return 0
-  { git ls-files --error-unmatch "$f" >/dev/null 2>&1 && git diff --quiet HEAD -- "$f" 2>/dev/null; } || return 3
+  k7_committed_clean "$f" || return 3
   python3 -c "import json, sys; print((json.load(open(sys.argv[1])).get('carrier_adapter_sha256') or {}).get(sys.argv[2], ''))" "$f" "$1" 2>/dev/null || return 3
 }
 code_manifest() { { printf '%s\n' $CODE_FILES; ls src/cyberdef/*.py | grep -v -E '/(exec_harness|exec_oracle|feed)\.py$'; } \
@@ -335,7 +346,7 @@ test)
     case "$key" in m1test)   # round 7: the adapter read here is the pinned one (a blank tag is the base model: nothing to pin; m1dev trains it in this run)
       if [ -n "$P_adapter_tag" ]; then
         AH=$(sha256sum "out/imp_$P_adapter_tag/adapter_model.safetensors" 2>/dev/null | cut -c1-64 || true); AW=$(k7_adapter_pin "$P_adapter_tag" || true)
-        DW=$(k7_decision_sha "$P_adapter_tag") || { echo "::error::results/k7/gate_decision.json exists but is not tracked by git and unmodified vs HEAD: the adapter sha256 cannot be read from it"; exit 1; }
+        DW=$(k7_decision_sha "$P_adapter_tag") || { echo "::error::results/k7/gate_decision.json exists but is not committed and unmodified (git tracked and clean vs HEAD, or in CI identical to the file at GITHUB_SHA): the adapter sha256 cannot be read from it"; exit 1; }
         # F1: the expected sha256 is the one the TRACKED K7 decision bound at decision time (carrier_adapter_sha256); the k7 pins (round-6 adapters only) are the fallback, and when both exist they must agree
         { [ -n "$AH" ] && { [ -n "$AW" ] || [ -n "$DW" ]; } && { [ -z "$AW" ] || [ "$AH" = "$AW" ]; } && { [ -z "$DW" ] || [ "$AH" = "$DW" ]; }; }           || { echo "::error::adapter out/imp_$P_adapter_tag sha256 ${AH:0:16} does not match the tracked K7 decision carrier_adapter_sha256 (${DW:0:16}) and acceptance/improve/k7_pins.json adapters (${AW:0:16}); both must agree where both exist"; exit 1; }
       fi ;;
