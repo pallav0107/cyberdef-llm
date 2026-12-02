@@ -79,6 +79,7 @@ HEX64 = re.compile(r"[0-9a-f]{64}")
 FORBIDDEN_FILES = ("results/m1_cases.json", "results/m1_test_cases.json", "results/vsp_dev2_cases.json", "results/vsp_dev3_cases.json")
 ARM_KEYS = {"base", "INC", "E9", "T1", "T2"}
 REAL_DEV_SHA = "1ec791a05239c7ea05f4202d1ed45a1c592417e907809ffd36117378740fead2"   # the real pinned results/m1_dev_cases.json: statistics on it only for a decision that is WRITTEN (--out)
+GATE_OUT_REL = "results/k7/gate_decision.json"   # the only --out of a decision run on the real pinned dev file (auditor C2)
 STAGE1_REL = "results/k7/stage1_%s.json"   # written by --stage1 T1|T2 and committed; a committed CONTINUE obliges the manifest to carry that challenger's arm
 LEDGER_SET = "m1dev"
 LEDGER_STATUS = ("registered", "defect")
@@ -232,10 +233,17 @@ def git_tracked_clean(root, path, want=PREREG_REL):
         raise Refused("the pre-registration differs from HEAD")
 
 
-def need_out_on_real(csha, out):
-    """R4b: on the real pinned dev file the gate writes a decision or nothing: no --out, no computation, no printed statistic."""
-    if csha == REAL_DEV_SHA and not out:
+def need_out_on_real(csha, out, want, root=ROOT):
+    """R4b + C2: on the real pinned dev file the gate writes a decision or nothing: no --out, no computation, no printed statistic; and --out is EXACTLY `want` (repo-relative)
+    resolved against the repository root, so the written file is the one the plan, the target and the CI read. Returns the path to write (the resolved canonical one when real)."""
+    if csha != REAL_DEV_SHA:
+        return out
+    if not out:
         raise Refused("--out is required on the real m1 dev file (a decision is written write-once; no statistics are printed without it)")
+    canon = (Path(root) / want).resolve()
+    if (Path(root) / out).resolve() != canon:
+        raise Refused(f"--out on the real m1 dev file must be exactly {want} of this repository (got {out})")
+    return str(canon)
 
 
 def committed_stage1(root, tag):
@@ -248,9 +256,12 @@ def committed_stage1(root, tag):
     if not f.is_file() or f.read_bytes() != p.stdout:
         raise Refused(f"{rel} differs from HEAD (a committed stage-1 file must be unmodified)")
     try:
-        return json.loads(p.stdout)
+        st = json.loads(p.stdout)
     except ValueError:
-        return None
+        st = None
+    if not (isinstance(st, dict) and st.get("decision") in ("CONTINUE", "STOP")):
+        raise Refused(f"{rel} is committed but is not a valid stage-1 decision (JSON with decision CONTINUE or STOP)")
+    return st
 
 
 def check_stage1_arms(arms, root):
@@ -508,7 +519,7 @@ def decide(m, out, root=ROOT):
         raise Refused(f"{out} exists (write-once)")
     pins = load_pins(root)
     cases, csha = open_dev(m["dev_cases"], pins, root)
-    need_out_on_real(csha, out)
+    out = need_out_on_real(csha, out, GATE_OUT_REL, root)
     git_tracked_clean(root, m["pre_registration"])
     arms = m["arms"]
     check_arms(arms, root)
@@ -545,7 +556,7 @@ def stage1(tag, m, out, root=ROOT):
         raise Refused(f"{out} exists (write-once)")
     pins = load_pins(root)
     cases, csha = open_dev(m["dev_cases"], pins, root)
-    need_out_on_real(csha, out)
+    out = need_out_on_real(csha, out, STAGE1_REL % tag, root)
     git_tracked_clean(root, m["pre_registration"])
     got = read_entry(m["seed0"], cases, CHALLENGERS[tag][0], pins[DEV_KEY])
     a = auroc(*vs(layout(cases), aligned(cases, got)))

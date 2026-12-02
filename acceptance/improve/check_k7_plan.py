@@ -98,7 +98,15 @@ DUMP = ("import json,sys; sys.path.insert(0,'scripts'); import ci_plan as c; "
 
 
 ORDER_FILES = (C.PREREG_REL, C.ATTEST_REL)
-CI_KEYS = ("GITHUB_SHA", "GITHUB_REPOSITORY", "CI_RAW_BASE")   # the CI-mode switches: git-mode cases must not inherit them from the environment this checker runs in
+N_ONE, N_BASE = "exactly one of GITHUB_SHA and GITHUB_REPOSITORY", "not honoured"
+N_SHA, N_REPO = "GITHUB_SHA must be 40 lowercase hex", "GITHUB_REPOSITORY must be owner/name"
+SHAPES = (("GITHUB_SHA is a branch name (main)", {"GITHUB_SHA": "main"}, N_SHA), ("GITHUB_SHA is 39 hex digits", {"GITHUB_SHA": "0123456789abcdef0123456789abcdef0123456"}, N_SHA),
+          ("GITHUB_SHA is 41 hex digits", {"GITHUB_SHA": "0123456789abcdef0123456789abcdef012345678"}, N_SHA),
+          ("GITHUB_SHA is upper case", {"GITHUB_SHA": "0123456789ABCDEF0123456789ABCDEF01234567"}, N_SHA),
+          ("GITHUB_SHA has a trailing space", {"GITHUB_SHA": "0123456789abcdef0123456789abcdef01234567 "}, N_SHA),
+          ("GITHUB_REPOSITORY has no owner", {"GITHUB_REPOSITORY": "cyberdef-lm"}, N_REPO), ("GITHUB_REPOSITORY has three parts", {"GITHUB_REPOSITORY": "acme/cyberdef-lm/x"}, N_REPO),
+          ("GITHUB_REPOSITORY is ../..", {"GITHUB_REPOSITORY": "../.."}, N_REPO), ("GITHUB_REPOSITORY has a space", {"GITHUB_REPOSITORY": "acme/cyber def"}, N_REPO))
+CI_KEYS = ("GITHUB_SHA", "GITHUB_REPOSITORY", "CI_RAW_BASE", "CYBERDEF_OFFLINE_TEST")   # the CI-mode switches: git-mode cases must not inherit them from the environment this checker runs in
 CI_REPO, CI_SHA = "acme/cyberdef-lm", "0123456789abcdef0123456789abcdef01234567"
 
 
@@ -451,6 +459,18 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_GET(self):   # /r<n>/<rest> answers 302 to /b<n>/<rest> (the redirect cases); everything else is a plain file server
+        m = re.match(r"^/r(\d+)/(.*)$", self.path)
+        if m and m.group(1) in getattr(self.server, "only", {}) and not m.group(2).endswith("/" + self.server.only[m.group(1)]):   # a selective base: every other path is served directly
+            self.path = f"/b{m.group(1)}/{m.group(2)}"
+        elif m:
+            self.send_response(302)
+            self.send_header("Location", f"/b{m.group(1)}/{m.group(2)}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        super().do_GET()
+
 
 class RawServer:
     """a local stand-in for raw.githubusercontent.com: python's http.server on 127.0.0.1 serving <root>/<base>/<owner>/<repo>/<sha>/<path>."""
@@ -471,6 +491,15 @@ class RawServer:
                 f.write_bytes(body if isinstance(body, bytes) else body.encode("utf-8"))
         return f"http://127.0.0.1:{self.httpd.server_address[1]}/b{self.n}"
 
+    def publish_redirect(self, files, only=None):
+        """a base URL whose paths (only `only` when given, the others are served directly) answer 302 to the same path of a base that serves `files` (the RIGHT bytes): a client
+        that follows redirects is served them."""
+        base = self.publish(files)
+        if only is not None:
+            self.httpd.only = {**getattr(self.httpd, "only", {}), str(self.n): only}
+        head, _, tail = base.rpartition(f"/b{self.n}")
+        return f"{head}/r{self.n}{tail}"
+
     def close(self):
         self.httpd.shutdown()
         self.httpd.server_close()
@@ -489,9 +518,11 @@ def dead_base():
 def ci_serve(ci, data, rel="results/k7/gate_decision.json"):
     """(server, mode) + the local bytes of `rel` -> the CI environment of a step_world: what the server holds at GITHUB_SHA follows `mode`."""
     srv, mode = ci
-    body = {"same": data, "differ": data + b"\n ", "absent": None, "empty": b"", "dead": data}[mode]
-    base = dead_base() if mode == "dead" else srv.publish({rel: body})
-    return {"GITHUB_SHA": CI_SHA, "GITHUB_REPOSITORY": CI_REPO, "CI_RAW_BASE": base}
+    body = {"same": data, "differ": data + b"\n ", "absent": None, "empty": b"", "dead": data, "redirect": data, "shim": data}[mode]
+    if mode == "shim":   # no server: a curl shim on PATH stands in for the network (the default base URL is used)
+        return {"GITHUB_SHA": CI_SHA, "GITHUB_REPOSITORY": CI_REPO}
+    base = dead_base() if mode == "dead" else srv.publish_redirect({rel: body}) if mode == "redirect" else srv.publish({rel: body})
+    return {"GITHUB_SHA": CI_SHA, "GITHUB_REPOSITORY": CI_REPO, "CI_RAW_BASE": base, "CYBERDEF_OFFLINE_TEST": "1"}
 
 
 def ci_tree(scripts_dir, files, git=False):
@@ -527,7 +558,7 @@ def ci_fail(scripts_dir):
         try:
             t = ci_tree(scripts_dir, {**files, **(local or {})}, git)
             try:
-                e = {"GITHUB_SHA": CI_SHA, "GITHUB_REPOSITORY": CI_REPO, "CI_RAW_BASE": base or srv.publish({**files, **(served or {})}), **(env_over or {})}
+                e = {"GITHUB_SHA": CI_SHA, "GITHUB_REPOSITORY": CI_REPO, "CI_RAW_BASE": base or srv.publish({**files, **(served or {})}), "CYBERDEF_OFFLINE_TEST": "1", **(env_over or {})}
                 rc, out = plan(t, **{k: v for k, v in {**e, **env}.items() if v is not None})
             finally:
                 K.rm(t)
@@ -573,11 +604,31 @@ def ci_fail(scripts_dir):
         case("CI_NO_GIT_FALLBACK: a clean git repo, m1test, the decision served differently", False, git=True, served={GATE_REL: "{}"}, needle=M_NEEDS, **tst)
         case("CI_NO_GIT_FALLBACK: a clean git repo, server down", False, git=True, base=dead_base(), **dev0)
         case("CI_NO_GIT_FALLBACK: a clean git repo whose files equal the served commit is allowed", True, git=True, must=dev_m, **dev0)
-        # not CI (git mode): a non-git folder cannot show the files committed, so every round-7 plan is refused there; a clean git repo is allowed
-        for lab, over in (("no CI variables", {"GITHUB_SHA": None, "GITHUB_REPOSITORY": None, "CI_RAW_BASE": None}), ("GITHUB_REPOSITORY unset", {"GITHUB_REPOSITORY": None}),
-                          ("GITHUB_SHA unset", {"GITHUB_SHA": None})):
-            case(f"CI_NOT_CI: a non-git folder, {lab}, is refused (git mode)", False, env_over=over, needle="VSP_SFT_R7_PREREG", **dev0)
-            case(f"CI_NOT_CI: a clean git repo, {lab}, is allowed (git mode)", True, git=True, env_over=over, must=dev_m, **dev0)
+        # not CI (git mode, NO CI variable at all): a non-git folder cannot show the files committed, so every round-7 plan is refused there; a clean git repo is allowed
+        none = {"GITHUB_SHA": None, "GITHUB_REPOSITORY": None, "CI_RAW_BASE": None, "CYBERDEF_OFFLINE_TEST": None}
+        case("CI_NOT_CI: a non-git folder, no CI variables, is refused (git mode)", False, env_over=none, needle="VSP_SFT_R7_PREREG", **dev0)
+        case("CI_NOT_CI: a clean git repo, no CI variables, is allowed (git mode)", True, git=True, env_over=none, must=dev_m, **dev0)
+        # item 3 (K7 hardening; a STRICTER rule than before, which fell back to git): exactly one of GITHUB_SHA / GITHUB_REPOSITORY set is a refusal, never a git fallback
+        for lab, over in (("GITHUB_REPOSITORY unset", {"GITHUB_REPOSITORY": None}), ("GITHUB_SHA unset", {"GITHUB_SHA": None})):
+            for gl, g in (("a non-git folder", False), ("a clean git repo", True)):
+                case(f"CI_ONE_VAR: {gl}, m1dev, {lab}, is refused (no git fallback)", False, git=g, env_over=over, needle=N_ONE, **dev0)
+                case(f"CI_ONE_VAR: {gl}, m1test, {lab}, is refused (no git fallback)", False, git=g, env_over=over, needle=N_ONE, **tst)
+        # item 2: the shapes of GITHUB_SHA and GITHUB_REPOSITORY (a branch name is not a commit)
+        for lab, over, needle in SHAPES:
+            for gl, g in (("a non-git folder", False), ("a clean git repo", True)):
+                case(f"CI_SHAPE: {gl}, m1dev, {lab}", False, git=g, env_over=over, needle=needle, **dev0)
+            case(f"CI_SHAPE: a non-git folder, m1test, {lab}", False, env_over=over, needle=needle, **tst)
+        # item 1: CI_RAW_BASE is honoured only under the explicit test switch CYBERDEF_OFFLINE_TEST=1
+        for lab, over in (("the switch is unset", {"CYBERDEF_OFFLINE_TEST": None}), ("the switch is 0", {"CYBERDEF_OFFLINE_TEST": "0"}),
+                          ("the switch is 'true' (only 1 counts)", {"CYBERDEF_OFFLINE_TEST": "true"}), ("the switch is empty", {"CYBERDEF_OFFLINE_TEST": ""})):
+            case(f"CI_BASE: a non-default CI_RAW_BASE serving every right file is refused, {lab} (m1dev)", False, env_over=over, needle=N_BASE, **dev0)
+            case(f"CI_BASE: the same, m1test", False, env_over=over, needle=N_BASE, **tst)
+        case("CI_BASE: the same in a clean git repo whose files equal the served ones", False, git=True, env_over={"CYBERDEF_OFFLINE_TEST": None}, needle=N_BASE, **dev0)
+        # item 4: a redirect is not followed (the redirected-to path serves the right bytes)
+        case("CI_REDIRECT: m1dev, every path answers 302 to a path serving the right bytes", False, base=srv.publish_redirect(files, only=C.PREREG_REL), needle="VSP_SFT_R7_PREREG", **dev0)
+        case("CI_REDIRECT: m1dev, the attestation answers 302 to the right bytes", False, base=srv.publish_redirect(files, only=C.ATTEST_REL), needle="test_unread_attestation", **dev0)
+        case("CI_REDIRECT: m1test, the decision answers 302 to the right bytes", False, base=srv.publish_redirect(files, only=GATE_REL), needle=M_NEEDS, **tst)
+        case("CI_REDIRECT: m1dev stage 2, the stage-1 file answers 302 to the right bytes", False, base=srv.publish_redirect(files, only=st1), needle=M_STAGE, **dev1)
     finally:
         srv.close()
     return F
@@ -585,7 +636,7 @@ def ci_fail(scripts_dir):
 
 # ------------------------------------------------------------------ scripts/ci_step.sh
 def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None, pinned_in_k6_only=False, cases_bad=False, decision=None, dec_mode="committed",
-               pin_sha=None, ci=None):
+               pin_sha=None, ci=None, env_extra=None):
     """run `ci_step.sh test` in a temp repo; (exit code, output, the existing result's bytes afterwards or None).
     adapter: ok | bad | absent; existing: tag whose result file already exists ('' = the slug's).
     decision: None (no results/k7/gate_decision.json) or the carrier_adapter_sha256 map the committed decision carries ("good" = the adapter's sha256);
@@ -645,6 +696,11 @@ def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None, pi
                     "CYBERDEF_PY": "/bin/false", "GITHUB_RUN_ID": "1"})
         if ci is not None and decision is not None:
             env.update(ci_env)
+        for k, v in (env_extra or {}).items():   # None removes the variable
+            if v is None:
+                env.pop(k, None)
+            else:
+                env[k] = v
         p = subprocess.run(["bash", str(t / "scripts/ci_step.sh"), "test"], cwd=t, env=env, capture_output=True, text=True, timeout=120)
         return p.returncode, p.stdout + p.stderr, (res.read_bytes() if res is not None and res.exists() else None)
     finally:
@@ -672,8 +728,8 @@ def step_fail(path):
     def cases_refused(out):
         return any("::error::results/m1_" in ln and "does not match" in ln and "k7_pins.json" in ln for ln in out.splitlines())
 
-    def case(code, desc, key, tag, want, **kw):
-        """want: 'adapter' | 'once' (refused, exit 1, file untouched) | 'pass' (neither refusal)."""
+    def case(code, desc, key, tag, want, says=None, **kw):
+        """want: 'adapter' | 'once' (refused, exit 1, file untouched) | 'pass' (neither refusal); says: text the output must also carry (the refusal's own reason)."""
         try:
             rc, out, kept = step_world(p, key, tag, **kw)
         except Exception as exc:   # noqa: BLE001
@@ -691,6 +747,8 @@ def step_fail(path):
             F.append((code, f"{desc}: refused although it must pass this guard: {tail}"))
         elif want == "pass" and "Traceback" in out:
             F.append((code, f"{desc}: a traceback: {tail}"))
+        if says and says.lower() not in out.lower():
+            F.append((code, f"{desc}: the refusal does not say {says!r}: {tail}"))
     case("STEP_ADAPTER_OK", "m1test, an adapter that matches its k7 pin", "m1test", good, "pass")
     case("STEP_ADAPTER_BAD", "m1test, an adapter whose bytes differ from the k7 pin", "m1test", good, "adapter", adapter="bad")
     case("STEP_ADAPTER_ABSENT", "m1test, the adapter file is missing (pin present)", "m1test", good, "adapter", adapter="absent")
@@ -733,11 +791,21 @@ def step_fail(path):
         case("STEP_CI_OK", "CI, non-git folder: the decision equals the file at GITHUB_SHA", "m1test", t2, "pass", pinned=False, decision=DEC_OK, ci=(srv, "same"))
         case("STEP_CI_OK", "CI, non-git folder: decision and k7 pin agree", "m1test", t2, "pass", decision=DEC_OK, ci=(srv, "same"))
         for mode, what in (("differ", "the local decision differs from the file at GITHUB_SHA"), ("absent", "the decision is absent at GITHUB_SHA (404)"),
-                           ("empty", "the file at GITHUB_SHA is empty"), ("dead", "the server is unreachable")):
+                           ("empty", "the file at GITHUB_SHA is empty"), ("dead", "the server is unreachable"),
+                           ("redirect", "the server answers 302 to a path that serves the right bytes (a redirect is not followed)")):
             case("STEP_CI_REFUSE", f"CI, non-git folder: {what}", "m1test", t2, "adapter", pinned=False, decision=DEC_OK, ci=(srv, mode))
             case("STEP_CI_REFUSE", f"CI, non-git folder: {what} (adapter also pinned: the pin cannot rescue an unverified decision)", "m1test", t2, "adapter",
                  decision=DEC_OK, ci=(srv, mode))
         case("STEP_CI_DEV", "CI: m1dev ignores the decision (the adapter is trained in the run)", "m1dev", t2, "pass", pinned=False, decision=DEC_OK, ci=(srv, "dead"))
+        # K7 hardening: CI_RAW_BASE only under CYBERDEF_OFFLINE_TEST=1; the shapes of GITHUB_SHA / GITHUB_REPOSITORY; exactly one of them set is a refusal (never a git fallback)
+        for lab, extra, says in (("a non-default CI_RAW_BASE serving the right bytes, the switch unset", {"CYBERDEF_OFFLINE_TEST": None}, N_BASE),
+                                 ("a non-default CI_RAW_BASE, the switch is 0", {"CYBERDEF_OFFLINE_TEST": "0"}, N_BASE),
+                                 ("a non-default CI_RAW_BASE, the switch is 'true'", {"CYBERDEF_OFFLINE_TEST": "true"}, N_BASE),
+                                 ("GITHUB_SHA is a branch name", {"GITHUB_SHA": "main"}, N_SHA), ("GITHUB_SHA is 39 hex digits", {"GITHUB_SHA": CI_SHA[:-1]}, N_SHA),
+                                 ("GITHUB_SHA is upper case", {"GITHUB_SHA": CI_SHA.upper()}, N_SHA),
+                                 ("GITHUB_REPOSITORY has no owner", {"GITHUB_REPOSITORY": "cyberdef-lm"}, N_REPO), ("GITHUB_REPOSITORY is ../..", {"GITHUB_REPOSITORY": "../.."}, N_REPO),
+                                 ("only GITHUB_SHA is set", {"GITHUB_REPOSITORY": None}, N_ONE), ("only GITHUB_REPOSITORY is set", {"GITHUB_SHA": None}, N_ONE)):
+            case("STEP_CI_ENV", f"CI, non-git folder: {lab}", "m1test", t2, "adapter", pinned=False, decision=DEC_OK, ci=(srv, "same"), env_extra=extra, says=says)
     finally:
         srv.close()
     return F
@@ -794,12 +862,172 @@ def prov_fail(script):
     return F
 
 
+SHIM_CURL = """#!/usr/bin/env bash
+echo "$*" >> "$K7_SHIM_LOG"
+out=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift ;;
+    --max-time|--proto|--max-redirs|-w) shift ;;
+    -*) ;;
+    *) url=$1 ;;
+  esac
+  shift
+done
+rel=${url#*/$GITHUB_SHA/}
+cp -- "$rel" "$out" 2>/dev/null || { printf 404; exit 0; }
+if [ -n "${K7_SHIM_RACE:-}" ]; then sed -i -E 's/[0-9a-f]{64}/ZEROS/' "$rel"; fi   # the file changes AFTER the fetch (time-of-check versus time-of-use)
+printf 200
+""".replace("ZEROS", "0" * 64)
+
+
+def step_shim_fail(script):
+    """K7 hardening, ci_step.sh with a curl shim on PATH (no network): the DEFAULT base URL is fetched with `--proto =https --max-redirs 0` and no -L when the offline switch is unset;
+    under CYBERDEF_OFFLINE_TEST=1 the CI_RAW_BASE is used and --proto is dropped; and the decision is hashed and parsed from ONE read (the file changing after the fetch is not read)."""
+    F = []
+    t2, dec_ok = "vsp_k7_t2", {"vsp_k7_t2": "good"}
+    d = K.tmpdir("k7shim_")
+    try:
+        (d / "bin").mkdir()
+        sh = d / "bin" / "curl"
+        sh.write_bytes(SHIM_CURL.encode("utf-8"))
+        sh.chmod(0o755)
+        n = [0]
+
+        def run(extra):
+            n[0] += 1
+            log = d / f"log{n[0]}.txt"
+            env = {"PATH": f"{d / 'bin'}:{os.environ['PATH']}", "K7_SHIM_LOG": str(log), **extra}
+            rc, out, _ = step_world(script, "m1test", t2, pinned=False, decision=dec_ok, ci=(None, "shim"), env_extra=env)
+            return rc, out, log.read_text(encoding="utf-8") if log.is_file() else ""
+
+        def passed(out):
+            return "Traceback" not in out and not any("::error::" in ln and "adapter" in ln.lower() and "sha256" in ln.lower() for ln in out.splitlines())
+        url = f"{CI_REPO}/{CI_SHA}/{GATE_REL}"
+        rc, out, log = run({})
+        tok = log.split()
+        if not passed(out) or f"https://raw.githubusercontent.com/{url}" not in tok:
+            F.append(("STEP_BASE_DEFAULT", f"the default base is not fetched ({'refused' if not passed(out) else 'ok'}): curl was called with {log.strip()[-200:]!r}"))
+        for want in ("--max-redirs", "--proto"):
+            if want not in tok:
+                F.append(("STEP_CURL_FLAGS", f"curl on the default base was called without {want}: {log.strip()[-200:]!r}"))
+        if "--proto" in tok and tok[tok.index("--proto") + 1] != "=https" or "--max-redirs" in tok and tok[tok.index("--max-redirs") + 1] != "0":
+            F.append(("STEP_CURL_FLAGS", f"curl flags are not '--proto =https --max-redirs 0': {log.strip()[-200:]!r}"))
+        if "-L" in tok or "--location" in tok:
+            F.append(("STEP_CURL_FLAGS", f"curl follows redirects: {log.strip()[-200:]!r}"))
+        rc, out, log = run({"CYBERDEF_OFFLINE_TEST": "1", "CI_RAW_BASE": "http://127.0.0.1:9"})
+        tok = log.split()
+        if not passed(out) or f"http://127.0.0.1:9/{url}" not in tok:
+            F.append(("STEP_BASE_OFFLINE", f"under the offline switch the CI_RAW_BASE is not used ({'refused' if not passed(out) else 'ok'}): curl was called with {log.strip()[-200:]!r}"))
+        if "--proto" in tok or "--max-redirs" not in tok:
+            F.append(("STEP_BASE_OFFLINE", f"under the offline switch curl needs http (no --proto) and still --max-redirs 0: {log.strip()[-200:]!r}"))
+        rc, out, log = run({"K7_SHIM_RACE": "1"})
+        if not passed(out):
+            F.append(("STEP_TOCTOU", f"the decision changed after it was fetched and verified: the verified bytes must be the parsed bytes, got {out.strip()[-200:]!r}"))
+    finally:
+        K.rm(d)
+    return F
+
+
+def plan_guard_fail(script):
+    """K7 hardening: `ci_step.sh plan` (its drift guard) refuses a half-set, malformed or foreign-base CI environment at once (exit 1, the reason on the output) instead of fetching with it."""
+    F = []
+    for lab, extra, says in (("GITHUB_SHA is a branch name", {"GITHUB_SHA": "main"}, N_SHA), ("GITHUB_REPOSITORY has no owner", {"GITHUB_REPOSITORY": "cyberdef-lm"}, N_REPO),
+                             ("only GITHUB_SHA is set", {"GITHUB_REPOSITORY": None}, N_ONE), ("only GITHUB_REPOSITORY is set", {"GITHUB_SHA": None}, N_ONE),
+                             ("a foreign CI_RAW_BASE without the switch", {"CI_RAW_BASE": "http://127.0.0.1:9"}, N_BASE)):
+        t = K.tmpdir("k7pg_")
+        try:
+            K.put(t / "scripts/ci_step.sh", Path(script).read_text(encoding="utf-8"))
+            (t / "rt").mkdir()
+            env = {k: v for k, v in os.environ.items() if k not in CI_KEYS}
+            env.update({"MACHINE": "spark", "CYBERDEF_REPO": str(t), "RUNNER_TEMP": str(t / "rt"), "GITHUB_STEP_SUMMARY": "/dev/null", "GITHUB_SHA": CI_SHA, "GITHUB_REPOSITORY": CI_REPO})
+            for k, v in extra.items():
+                if v is None:
+                    env.pop(k, None)
+                else:
+                    env[k] = v
+            p = subprocess.run(["bash", str(t / "scripts/ci_step.sh"), "plan"], cwd=t, env=env, capture_output=True, text=True, timeout=120)
+            out = p.stdout + p.stderr
+            if p.returncode != 1 or says.lower() not in out.lower() or (t / "rt" / "code_here.txt").exists():   # code_here.txt = the step went on past the guard
+                F.append(("STEP_PLAN_ENV", f"ci_step.sh plan, {lab}: exit {p.returncode} (want 1 saying {says!r}, stopping at the guard): {' '.join(out.split())[-160:]}"))
+        finally:
+            K.rm(t)
+    # a well-formed environment: the drift guard fetches the four scripts over https without redirects (curl shim: no network, the log is the evidence)
+    d = K.tmpdir("k7pgs_")
+    t = K.tmpdir("k7pg_")
+    try:
+        (d / "bin").mkdir()
+        (d / "bin" / "curl").write_bytes(SHIM_CURL.encode("utf-8"))
+        (d / "bin" / "curl").chmod(0o755)
+        K.put(t / "scripts/ci_step.sh", Path(script).read_text(encoding="utf-8"))
+        (t / "rt").mkdir()
+        env = {k: v for k, v in os.environ.items() if k not in CI_KEYS}
+        env.update({"MACHINE": "spark", "CYBERDEF_REPO": str(t), "RUNNER_TEMP": str(t / "rt"), "GITHUB_STEP_SUMMARY": "/dev/null", "GITHUB_SHA": CI_SHA, "GITHUB_REPOSITORY": CI_REPO,
+                    "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "K7_SHIM_LOG": str(d / "log.txt")})
+        subprocess.run(["bash", str(t / "scripts/ci_step.sh"), "plan"], cwd=t, env=env, capture_output=True, text=True, timeout=120)
+        log = (d / "log.txt").read_text(encoding="utf-8") if (d / "log.txt").is_file() else ""
+        tok = log.split()
+        if f"https://raw.githubusercontent.com/{CI_REPO}/{CI_SHA}/scripts/ci_step.sh" not in tok or "--proto" not in tok or "--max-redirs" not in tok or "-L" in tok:
+            F.append(("STEP_PLAN_FETCH", f"the drift guard of ci_step.sh plan must fetch over https with --proto =https --max-redirs 0 and no -L: curl was called with {log.strip()[:200]!r}"))
+    finally:
+        K.rm(d)
+        K.rm(t)
+    return F
+
+
+PY_PROBE = """
+import sys
+sys.path.insert(0, 'scripts')
+import ci_plan as c
+seen = []
+class R:
+    status = 200
+    def __init__(self, b): self.b = b
+    def read(self): return self.b
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+class O:
+    def open(self, url, timeout=None):
+        seen.append(url)
+        return R(open('results/k7/gate_decision.json', 'rb').read())
+c.OPENER = O()
+print('RESULT', c.tracked_clean('results/k7/gate_decision.json'), seen)
+"""
+
+
+def py_default_fail(scripts_dir):
+    """K7 hardening, ci_plan.py with the network mocked in-process: the DEFAULT raw base is fetched with the switch unset; a non-default CI_RAW_BASE is not honoured without
+    CYBERDEF_OFFLINE_TEST=1 (and nothing is fetched), and is with it."""
+    F = []
+    t = ci_tree(scripts_dir, {GATE_REL: json.dumps(dec("INC"))})
+    default = f"https://raw.githubusercontent.com/{CI_REPO}/{CI_SHA}/{GATE_REL}"
+    try:
+        for lab, over, want in (("no CI_RAW_BASE, switch unset", {}, ("True", default)), ("CI_RAW_BASE spelled as the default", {"CI_RAW_BASE": "https://raw.githubusercontent.com"}, ("True", default)),
+                                ("CI_RAW_BASE the default with a trailing slash", {"CI_RAW_BASE": "https://raw.githubusercontent.com/"}, ("True", default)),
+                                ("a foreign CI_RAW_BASE, switch unset", {"CI_RAW_BASE": "https://evil.example"}, None),
+                                ("a near-default CI_RAW_BASE (a path below the default), switch unset", {"CI_RAW_BASE": "https://raw.githubusercontent.com/x"}, None),
+                                ("the default host over http, switch unset", {"CI_RAW_BASE": "http://raw.githubusercontent.com"}, None),
+                                ("a foreign CI_RAW_BASE with the switch", {"CI_RAW_BASE": "https://evil.example", "CYBERDEF_OFFLINE_TEST": "1"}, ("True", f"https://evil.example/{CI_REPO}/{CI_SHA}/{GATE_REL}"))):
+            e = {k: v for k, v in os.environ.items() if k not in CI_KEYS}
+            e.update({"GITHUB_SHA": CI_SHA, "GITHUB_REPOSITORY": CI_REPO, **over})
+            p = subprocess.run([sys.executable, "-I", "-c", PY_PROBE], cwd=t, env=e, capture_output=True, text=True, timeout=60)
+            out = p.stdout + p.stderr
+            if want is None:
+                if p.returncode == 0 or "RESULT" in out or N_BASE not in out or "Traceback" in out:
+                    F.append(("PY_BASE", f"{lab}: exit {p.returncode}, want a refusal saying {N_BASE!r} and no fetch: {out.strip()[-160:]!r}"))
+            elif p.returncode or f"RESULT {want[0]} ['{want[1]}']" not in out:
+                F.append(("PY_BASE", f"{lab}: want RESULT True fetching {want[1]} (exit {p.returncode}): {out.strip()[-200:]!r}"))
+    finally:
+        K.rm(t)
+    return F
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--scripts-dir", default=str(ROOT / "scripts"))
     a = ap.parse_args(argv)
     sd = Path(a.scripts_dir)
-    F = run(sd) + workflow_fail(sd.parent) + void_fail(ROOT) + pins_fail(ROOT / C.PINS_REL) + step_fail(sd / "ci_step.sh") + prov_fail(sd / "ci_step.sh") + ci_fail(sd)
+    F = run(sd) + workflow_fail(sd.parent) + void_fail(ROOT) + pins_fail(ROOT / C.PINS_REL) + step_fail(sd / "ci_step.sh") + prov_fail(sd / "ci_step.sh") + ci_fail(sd) + step_shim_fail(sd / "ci_step.sh") + plan_guard_fail(sd / "ci_step.sh") + py_default_fail(sd)
     return C.report("check_k7_plan", F)
 
 

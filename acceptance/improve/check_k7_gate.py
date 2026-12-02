@@ -36,6 +36,10 @@ REVIEW FIXES (round 7, 2026-12-03; fail-first, see MUTATION_PROOF.md):
   R5  run-id ledger: manifest "ci_runs" = [{"run_id": str, "tag": str ("" = base), "set": "m1dev", "status": "registered" | "defect", "evidence": str (required and non-empty
       for defect)}]. Refused unless every arm entry's run_id is a "registered" row with the entry's adapter as tag and set m1dev (a round-6 arm's run_id must also equal its
       provenance ci.run_id), each (tag, set) has exactly one registered row, no run_id is listed twice. The decision records the ledger verbatim as "ci_runs".
+  R6  a COMMITTED results/k7/stage1_<T>.json that is unparseable or has no decision CONTINUE / STOP is a refusal (exit 2, "not a valid stage-1 decision"), never "no CONTINUE".
+  R7  canonical output paths (auditor C2): on the real pinned dev file the decision run must use --out results/k7/gate_decision.json and --stage1 T must use --out
+      results/k7/stage1_<T>.json, resolved against the repository root (a relative path or the absolute one); any other --out is refused (exit 2, "must be exactly") before any
+      result is read and with nothing printed. Synthetic fixtures keep free paths.
   F2  pre_registration must be EXACTLY <repo>/acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md (tracked, unmodified vs HEAD); any other tracked clean file is
       refused, in the decision and in --stage1 alike.
 """
@@ -60,6 +64,7 @@ import k7_common as C  # noqa: E402
 K = C.K6
 ROOT = C.ROOT
 TOL_PAIR, TOL_CLUSTER = 0.012, 0.02
+GATE_OUT, STAGE1_OUT = "results/k7/gate_decision.json", "results/k7/stage1_T2.json"   # the canonical --out paths on the real dev file (R7)
 REAL_DEV = "1ec791a05239c7ea05f4202d1ed45a1c592417e907809ffd36117378740fead2"   # sha256 of the real results/m1_dev_cases.json (k7_pins.json), independent of the gate's own copy
 
 
@@ -269,7 +274,7 @@ class World:
             hook(m)
         return m
 
-    def run(self, m, out=None, precreate=None, args=None, pins_drop=None, no_out=False):
+    def run(self, m, out=None, precreate=None, args=None, pins_drop=None, no_out=False, out_arg=None):
         self.write_pins(pins_drop)
         self.lab.n += 1
         d = self.dir / f"run{self.lab.n}"
@@ -279,7 +284,7 @@ class World:
         out = Path(out) if out else d / "decision.json"
         if precreate is not None:
             out.write_text(precreate, encoding="utf-8")
-        rc, so, se = C.run_script(self.tree / "scripts/imp_k7_gate.py", (args or []) + ["--manifest", str(mp)] + ([] if no_out else ["--out", str(out)]), self.tree)
+        rc, so, se = C.run_script(self.tree / "scripts/imp_k7_gate.py", (args or []) + ["--manifest", str(mp)] + ([] if no_out else ["--out", out_arg or str(out)]), self.tree)
         snap, self._snap = self._snap, None
         if snap is not None and snap != self.snapshot():
             raise Leak(f"world {self.name}: building or running a manifest changed state shared with the world's other cases (a base / INC / E9 / round-6 entry or file)")
@@ -1020,6 +1025,10 @@ def suite(gate, scripts, only=None):
             return we
         edited("s1edit", CONT_TXT, STOP_TXT)
         edited("s1edit2", STOP_TXT, CONT_TXT)
+        # R6: a committed stage-1 file that cannot be read as a decision is a refusal, not "no CONTINUE"
+        for name, txt in (("s1bad1", "{not json"), ("s1bad2", "[]"), ("s1bad3", "{}"), ("s1bad4", json.dumps({"decision": "MAYBE"})), ("s1bad5", json.dumps({"decision": "continue"})),
+                          ("s1bad6", ""), ("s1bad7", json.dumps({"decision": ["CONTINUE"]}))):
+            refuse_case("REFUSE_STAGE1_MALFORMED", f"stage1_T2.json committed but unreadable as a decision ({txt[:24]!r})", stage1_put(name, txt), says="not a valid stage-1 decision")
     guard("REFUSE_STAGE1_OPEN", "stage-1 completeness", stage1_obligation)
 
     # ---------------------------------------------------------- R4b: on the real pinned dev file --out is required (no statistics without a written decision)
@@ -1031,7 +1040,7 @@ def suite(gate, scripts, only=None):
         pin_real = lambda p: p.__setitem__(C.DEV_KEY, REAL_DEV)  # noqa: E731
 
         def go(desc, m, no_out, args=None):
-            return desc, w.run(m, args=args, pins_drop=pin_real, no_out=no_out)
+            return desc, w.run(m, args=args, pins_drop=pin_real, no_out=no_out, out=w.tree / (STAGE1_OUT if args else GATE_OUT))
         for desc, m, args in (("a decision manifest", w.manifest(dev=real), None),
                               ("a stage-1 manifest", {"dev_cases": str(real), "pre_registration": str(w.tree / C.PREREG_REL), "seed0": w.chal("T2", [K.model_scores(w.cases, 0.8, 7)])[0]}, ["--stage1", "T2"])):
             _, (rc, so, se, dec, out) = go(desc, m, True, args)
@@ -1045,6 +1054,36 @@ def suite(gate, scripts, only=None):
             elif says_problem(se, "cases_file_sha256 is not the pinned m1 dev sha"):
                 fail("REAL_OUT_OK", f"{desc}: {says_problem(se, 'cases_file_sha256 is not the pinned m1 dev sha')} (nothing real may be scored here) stderr {se.strip()[-120:]!r}")
     guard("REFUSE_REAL_NOOUT", "real dev file needs --out", real_dev)
+
+    # ---------------------------------------------------------- R7: on the real pinned dev file --out is EXACTLY the canonical path (before any result is read, nothing printed)
+    def real_canonical():
+        real = ROOT / C.DEV_KEY
+        if not real.is_file() or C.sha256_file(real) != REAL_DEV:
+            raise C.FixtureError(f"{real} is not the real pinned M1-dev file ({REAL_DEV[:12]}...): the canonical --out cases cannot run")
+        w = lab.world("realcanon")
+        pin_real = lambda p: p.__setitem__(C.DEV_KEY, REAL_DEV)  # noqa: E731
+        nores = str(w.dir / "no_such_result.json")   # every result path is absent: a refusal that names the --out rule proves it came BEFORE any result was read
+        w.dir.mkdir(parents=True, exist_ok=True)
+        dec_m = w.manifest(dev=real, hook=lambda m: m["arms"]["base"].update(result=nores))
+        st_m = {"dev_cases": str(real), "pre_registration": str(w.tree / C.PREREG_REL), "seed0": {"result": nores, "provenance": nores + ".prov", "adapter": "vsp_k7_t2", "run_id": "1"}}
+        T = w.tree
+        for what, m, args, canon, wrong in (
+                ("the decision", dec_m, None, GATE_OUT, ("elsewhere.json", "gate_decision.json", GATE_OUT + ".bak", "results/k7/other.json", STAGE1_OUT, "results/k7/../gate_decision.json",
+                                                         str(T / "results/k7/other.json"), str(w.dir / "decision.json"), "/tmp/k7_canon_decision.json")),
+                ("stage 1", st_m, ["--stage1", "T2"], STAGE1_OUT, ("elsewhere.json", "stage1_T2.json", STAGE1_OUT + ".bak", GATE_OUT, "results/k7/stage1_T1.json",
+                                                                 str(T / "results/k7/other.json"), str(w.dir / "stage1.json"), "/tmp/k7_canon_stage1.json"))):
+            for bad in wrong:
+                target = Path(bad) if Path(bad).is_absolute() else T / bad
+                rc, so, se, dec, out = w.run(m, args=args, pins_drop=pin_real, out=target, out_arg=bad)
+                if rc != 2 or so.strip() or target.exists() or "Traceback" in se or says_problem(se, "must be exactly " + re.escape(canon.lower())):
+                    fail("REFUSE_REAL_CANON", f"{what} on the real dev file with --out {bad}: exit {rc} (want 2), stdout {so.strip()[:60]!r} (want none), written={target.exists()}, "
+                                              f"{says_problem(se, 'must be exactly ' + re.escape(canon.lower())) or ''} stderr {se.strip()[-120:]!r}")
+            for good in (canon, str(T / canon)):
+                rc, so, se, dec, out = w.run(m, args=args, pins_drop=pin_real, out=T / canon, out_arg=good)
+                if rc != 2 or so.strip() or "must be exactly" in se.lower() or "--out is required" in se.lower() or "Traceback" in se or not se.strip() or (T / canon).exists():
+                    fail("REAL_CANON_OK", f"{what} on the real dev file with the canonical --out {good} must pass the --out rule (then it is refused: every result path is absent): "
+                                          f"exit {rc}, stdout {so.strip()[:60]!r}, stderr {se.strip()[-120:]!r}")
+    guard("REFUSE_REAL_CANON", "real dev file needs the canonical --out", real_canonical)
 
     def synthetic_no_out():
         w = lab.world("k7noout")

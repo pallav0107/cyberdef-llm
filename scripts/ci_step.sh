@@ -53,22 +53,42 @@ k7_pin() {   # sha256 pinned for a round-7 file in acceptance/improve/k7_pins.js
 k7_adapter_pin() {   # sha256 pinned for an adapter's adapter_model.safetensors in acceptance/improve/k7_pins.json ("" when absent)
   python3 -c "import json, sys; print((json.load(open('acceptance/improve/k7_pins.json')).get('adapters') or {}).get(sys.argv[1], ''))" "$1" 2>/dev/null
 }
-k7_committed_clean() {   # file: 0 when it is committed and unmodified. CI (GITHUB_SHA + GITHUB_REPOSITORY set; Spark's checkout is an rsync copy, not a git repo): sha256 of the file == sha256 of the same path at that commit, a failed fetch refuses. Else git tracked and unmodified vs HEAD
-  local f=$1 tmp code
+k7_ci_mode() {   # 0 = CI (GITHUB_SHA and GITHUB_REPOSITORY both set and well formed), 1 = git mode (neither set), 2 = REFUSED (reason on stderr): exactly one set (no git fallback), a GITHUB_SHA that is not 40 lowercase hex, a GITHUB_REPOSITORY that is not owner/name, or a foreign CI_RAW_BASE without CYBERDEF_OFFLINE_TEST=1
+  local sha=${GITHUB_SHA:-} repo=${GITHUB_REPOSITORY:-} base=${CI_RAW_BASE:-}
+  [ -z "$sha" ] && [ -z "$repo" ] && return 1
+  if [ -z "$sha" ] || [ -z "$repo" ]; then echo "::error::exactly one of GITHUB_SHA and GITHUB_REPOSITORY is set: refused (no git fallback)" >&2; return 2; fi
+  [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "::error::GITHUB_SHA must be 40 lowercase hex digits (a commit, not a branch name): refused" >&2; return 2; }
+  { [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && case "/$repo/" in */./*|*/../*) false ;; esac; } || { echo "::error::GITHUB_REPOSITORY must be owner/name (letters, digits, _ . -): refused" >&2; return 2; }
+  while [ "${base%/}" != "$base" ]; do base=${base%/}; done
+  if [ -n "$base" ] && [ "$base" != https://raw.githubusercontent.com ] && [ "${CYBERDEF_OFFLINE_TEST:-}" != 1 ]; then
+    echo "::error::CI_RAW_BASE is not honoured in CI (the base is always https://raw.githubusercontent.com; CYBERDEF_OFFLINE_TEST=1 is for offline tests only): refused" >&2; return 2
+  fi
+  return 0
+}
+k7_committed_clean() {   # file [copy]: 0 when file is committed and unmodified; the bytes verified are those of `copy` (a private copy the caller then parses: one read) or of file itself. CI (GITHUB_SHA + GITHUB_REPOSITORY, see k7_ci_mode; Spark's checkout is an rsync copy, not a git repo): sha256 == sha256 of the same path at that commit fetched over https without redirects, a failed fetch refuses. Neither set: git tracked and identical to HEAD. Refused env: 1
+  local f=$1 src=${2:-$1} tmp code base rc proto=(--proto =https)
   [ -f "$f" ] || return 1
-  if [ -n "${GITHUB_SHA:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+  k7_ci_mode && rc=0 || rc=$?
+  [ "$rc" != 2 ] || return 1
+  if [ "$rc" = 0 ]; then
+    base=${CI_RAW_BASE:-https://raw.githubusercontent.com}; base=${base%/}
+    [ "${CYBERDEF_OFFLINE_TEST:-}" != 1 ] || proto=()   # an offline test serves from http://127.0.0.1
     tmp=$(mktemp) || return 1
-    code=$(curl -sS --max-time 20 -o "$tmp" -w '%{http_code}' "${CI_RAW_BASE:-https://raw.githubusercontent.com}/$GITHUB_REPOSITORY/$GITHUB_SHA/$f" 2>/dev/null) || code=000
-    if [ "$code" = 200 ] && [ -s "$tmp" ] && [ "$(sha256sum "$tmp" | cut -c1-64)" = "$(sha256sum "$f" | cut -c1-64)" ]; then rm -f "$tmp"; return 0; fi
+    code=$(curl -sS --max-time 20 "${proto[@]}" --max-redirs 0 -o "$tmp" -w '%{http_code}' "$base/$GITHUB_REPOSITORY/$GITHUB_SHA/$f" 2>/dev/null) || code=000
+    if [ "$code" = 200 ] && [ -s "$tmp" ] && [ "$(sha256sum "$tmp" | cut -c1-64)" = "$(sha256sum "$src" | cut -c1-64)" ]; then rm -f "$tmp"; return 0; fi
     rm -f "$tmp"; return 1
   fi
-  git ls-files --error-unmatch "$f" >/dev/null 2>&1 && git diff --quiet HEAD -- "$f" 2>/dev/null
+  git ls-files --error-unmatch "$f" >/dev/null 2>&1 && git show "HEAD:$f" 2>/dev/null | cmp -s - "$src"
 }
-k7_decision_sha() {   # sha256 the committed, unmodified K7 gate decision records for a carrier adapter ("" when there is no decision or it lists none); returns 3 when the decision file exists but is not committed and unmodified (see k7_committed_clean) or is unreadable
-  local f=results/k7/gate_decision.json
+k7_decision_sha() {   # sha256 the committed, unmodified K7 gate decision records for a carrier adapter ("" when there is no decision or it lists none); returns 3 when the decision file exists but is not committed and unmodified (see k7_committed_clean) or is unreadable. ONE read: the file is copied once, the copy is verified and the copy is parsed
+  local f=results/k7/gate_decision.json cp rc=0
   [ -e "$f" ] || return 0
-  k7_committed_clean "$f" || return 3
-  python3 -c "import json, sys; print((json.load(open(sys.argv[1])).get('carrier_adapter_sha256') or {}).get(sys.argv[2], ''))" "$f" "$1" 2>/dev/null || return 3
+  cp=$(mktemp) || return 3
+  cp -- "$f" "$cp" 2>/dev/null || { rm -f "$cp"; return 3; }
+  k7_committed_clean "$f" "$cp" || { rm -f "$cp"; return 3; }
+  python3 -c "import json, sys; print((json.load(open(sys.argv[1])).get('carrier_adapter_sha256') or {}).get(sys.argv[2], ''))" "$cp" "$1" 2>/dev/null || rc=3
+  rm -f "$cp"
+  return $rc
 }
 code_manifest() { { printf '%s\n' $CODE_FILES; ls src/cyberdef/*.py | grep -v -E '/(exec_harness|exec_oracle|feed)\.py$'; } \
                   | sort | while read -r f; do [ -f "$f" ] && sha256sum "$f" || echo "MISSING  $f"; done; }
@@ -100,10 +120,12 @@ claim_spark() { [ "$MACHINE" = spark ] || return 0; echo "$$ $STEP ${GITHUB_RUN_
 case "$STEP" in
 plan)
   # drift guard: this runner executes the CI scripts in $CYBERDEF_REPO, so they must match the commit being run
-  if [ -n "${GITHUB_SHA:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+  k7_ci_mode && ci_rc=0 || ci_rc=$?
+  [ "$ci_rc" != 2 ] || exit 1   # a malformed or half-set CI environment is refused here too (the reason is printed by k7_ci_mode)
+  if [ "$ci_rc" = 0 ]; then
     checked=0
     for f in scripts/ci_step.sh scripts/ci_plan.py scripts/ci_checks.sh scripts/ci_route.py; do
-      if want=$(curl -fsS --max-time 20 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$f" | sha256sum | cut -c1-64); then
+      if want=$(curl -fsS --max-time 20 --proto =https --max-redirs 0 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$f" | sha256sum | cut -c1-64); then
         [ "$want" = "$(sha256sum "$f" | cut -c1-64)" ] || { echo "::error::$CYBERDEF_REPO/$f on $MACHINE is not the version in commit ${GITHUB_SHA:0:7}; sync it, then re-run"; exit 1; }
         checked=$((checked + 1))
       else

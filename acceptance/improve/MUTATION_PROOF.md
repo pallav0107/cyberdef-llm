@@ -274,3 +274,35 @@ R5 nothing tied the scored run ids to a ledger, so a re-run could replace a regi
 - Choices: the ledger is validated AFTER the arms are read, so every existing refusal keeps its own message; ledger rows must have set m1dev (gate) / m1test (target), no unknown keys; an INC adapter that is also an
   E9 adapter shares one entry and one row; the stage-1 rule reads HEAD (`git show`) and refuses a working copy that differs, an uncommitted CONTINUE obliges nothing (ci_plan already refuses its stage-2 plans);
   the real dev sha is a constant in the gate (the pins file alone cannot tell a fixture from the real file).
+
+## K7 hardening: no CI_RAW_BASE in CI, sha/repo shape, one-var refuse, no redirects, TOCTOU, stage-1 parse, canonical --out (round 7, 2026-12-03)
+Environment names: `CI_RAW_BASE` (the fetch base), `CYBERDEF_OFFLINE_TEST` (the test-only switch; ONLY the value `1` counts), `GITHUB_SHA`, `GITHUB_REPOSITORY`.
+Items (scripts/ci_plan.py, scripts/ci_step.sh, scripts/imp_k7_gate.py; checkers check_k7_plan.py and check_k7_gate.py):
+1. In CI mode (any of GITHUB_SHA / GITHUB_REPOSITORY set) a CI_RAW_BASE other than https://raw.githubusercontent.com (one trailing slash tolerated) is refused ("CI_RAW_BASE is not honoured in CI")
+   unless CYBERDEF_OFFLINE_TEST=1. The checkers set the switch wherever they serve files from a local http.server.
+2. GITHUB_SHA must be 40 lowercase hex digits, GITHUB_REPOSITORY `owner/name` ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+, and neither part `.` or `..`): Python (ci_commit) and bash (k7_ci_mode).
+3. Exactly one of GITHUB_SHA / GITHUB_REPOSITORY set = refusal, no git fallback. This is a STRICTER rule: the previous checker cases (check_k7_plan.py "CI_NOT_CI ... GITHUB_REPOSITORY unset / GITHUB_SHA unset",
+   which expected a refusal in a non-git folder and an ALLOWED plan in a clean git repo) were replaced by CI_ONE_VAR cases that expect a refusal ("exactly one of GITHUB_SHA and GITHUB_REPOSITORY") in both. Nothing was loosened.
+4. No redirects: Python fetches through an opener built without HTTPRedirectHandler (module attribute `OPENER`); curl gets `--proto =https --max-redirs 0` (no -L) except under the offline switch, where
+   `--proto` is dropped (http to localhost) and `--max-redirs 0` stays. Also on the ci_step.sh plan-step drift guard.
+5. TOCTOU: `k7_decision_sha` copies the decision once, verifies the COPY (CI: sha256 vs the fetched file; git: identical to HEAD:path and tracked) and parses the copy.
+6. `committed_stage1` (imp_k7_gate.py): a committed stage-1 file that is unparseable or whose decision is not CONTINUE / STOP is a refusal (exit 2, "not a valid stage-1 decision").
+7. On the real pinned dev file (REAL_DEV_SHA): the decision run needs `--out results/k7/gate_decision.json` and `--stage1 T` needs `--out results/k7/stage1_<T>.json`, resolved against the repository root
+   (relative or the absolute path); any other --out is refused (exit 2) right after the dev file is opened, before any result is read, nothing printed. Synthetic fixtures keep free paths.
+- Fail-first (the NEW checkers against the 743cef6 scripts, full runs; scripts extracted with `git archive 743cef6`): check_k7_plan 78 failures (CI_SHAPE 27, STEP_CI_ENV 13, CI_BASE 9, CI_ONE_VAR 8, PY_BASE 7,
+  STEP_PLAN_ENV 5, CI_REDIRECT 4, STEP_CURL_FLAGS 2, STEP_BASE_OFFLINE 1, STEP_PLAN_FETCH 1, STEP_TOCTOU 1); check_k7_gate 24 failures (REFUSE_REAL_CANON 17, REFUSE_STAGE1_MALFORMED 7). The fixed scripts: both PASS.
+  (The old code passes REAL_CANON_OK and the default-URL cases because it also fetches the default base and refuses the real-file cases for other reasons; those cases guard the positive paths.)
+- Mutants of the fixed code (38; temp copies of scripts/, each run with the matching checker in FULL mode, harness /tmp/k7mut_h.py): CAUGHT 36 of 38, 2 EQUIVALENT survivors.
+  Item 1: B1 ci_plan honours CI_RAW_BASE without the switch (CI_BASE 9, PY_BASE), B2 ci_step the same (STEP_CI_ENV 3, STEP_PLAN_ENV 1), B3 / B4 any non-empty switch value counts (CI_BASE 7 / STEP_CI_ENV 2), B5 a base below the
+  default host allowed (PY_BASE 1). Item 2: H1 sha shape removed (CI_SHAPE 15), H1b upper-case (3), H1c 39..41 digits (6), H2 repo shape removed (12), H2b `../..` (3), H2c any path (6); bash H3 (STEP_CI_ENV 3, STEP_PLAN_ENV 1),
+  H3b (1), H4 (2), H4b (1). Item 3: O1 ci_plan falls back to git (CI_ONE_VAR 8), O2 / O3 ci_step the same / one-var refusal removed (STEP_CI_ENV 2 + STEP_PLAN_ENV 2 each).
+  Item 4: R1 opener follows redirects (CI_REDIRECT 4), R2 plain urlopen (caught), R3 curl -L (STEP_CI_REFUSE 2, STEP_CURL_FLAGS 2), R4 no --proto (STEP_CURL_FLAGS), R5 --proto kept offline (STEP_BASE_OFFLINE, STEP_CI_OK 2),
+  R6 no --max-redirs (STEP_CURL_FLAGS, STEP_BASE_OFFLINE), R7 plan-step guard without the flags (STEP_PLAN_FETCH), P1 plan-step guard does not refuse a bad environment (STEP_PLAN_ENV 5).
+  Item 5: T1 verified copy, parsed original (STEP_TOCTOU), T2 original verified, copy parsed (STEP_TOCTOU). Item 6: M1 no refusal (REFUSE_STAGE1_MALFORMED 7), M2 any JSON object accepted (4), M3 only parse errors return None (2).
+  Item 7: C1 any --out allowed on real data (REFUSE_REAL_CANON 17), C2 / C3 the canonical paths swapped (REAL_CANON_OK 2 + REAL_OUT_OK 1 + REFUSE_REAL_CANON 8-9), C5 only the file name compared (3), C6 only the literal relative string (4).
+  EQUIVALENT (survived, by construction): B6 (ci_commit not calling raw_base: fetch_at_commit calls it again, so the refusal still happens), C4 (returning `out` instead of the resolved canonical path: identical when --out is already canonical).
+  Not covered: resolving a relative --out against the repository root rather than the process cwd (the checkers always run the gate with cwd = the repository root, so the two are the same there).
+- Choices: GITHUB_SHA / GITHUB_REPOSITORY / CI_RAW_BASE are no longer `.strip()`ped in Python (bash never did): a stray space is a shape refusal in both; a repository part `.` or `..` is refused (path traversal in the URL);
+  the offline switch is exactly `1`; the git branch of `k7_committed_clean` compares the verified copy with `git show HEAD:<path>` (tracked and byte-identical) instead of `git diff --quiet HEAD`;
+  the ci_step.sh `plan` step refuses a malformed CI environment at its drift guard (exit 1) so a bad environment stops before any fetch; the offline switch is NOT disabled under GITHUB_ACTIONS=true (the checkers may run there);
+  consider that an actor controlling the runner environment can also set the switch, so item 1 raises the bar to one more explicit variable, not to a hard guarantee.

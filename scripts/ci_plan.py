@@ -145,20 +145,55 @@ def slug(model: str) -> str:
     return re.sub(r"[^a-z0-9.]+", "-", model.split("/")[-1].lower()).strip("-")
 
 
-RAW_BASE = "https://raw.githubusercontent.com"   # the fetch base; CI_RAW_BASE overrides it (offline checks serve files from a local http server)
+RAW_BASE = "https://raw.githubusercontent.com"   # the ONLY fetch base in CI. CI_RAW_BASE (offline checks serve files from a local http server) is honoured only together with CYBERDEF_OFFLINE_TEST=1
+SHA_RE = re.compile(r"[0-9a-f]{40}")
+REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+
+
+def _no_redirect_opener():
+    """an opener WITHOUT HTTPRedirectHandler (as curl without -L): a 3xx answer is an HTTPError, never followed."""
+    o = urllib.request.OpenerDirector()
+    for h in (urllib.request.ProxyHandler(), urllib.request.UnknownHandler(), urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(),
+              urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor()):
+        o.add_handler(h)
+    return o
+
+
+OPENER = _no_redirect_opener()
+
+
+def raw_base():
+    """the base URL files are fetched from: always RAW_BASE, unless CYBERDEF_OFFLINE_TEST=1 is set (an offline test); a foreign CI_RAW_BASE without the switch is a refusal, so an
+    actor controlling the runner environment cannot serve doctored files."""
+    base = os.environ.get("CI_RAW_BASE", "")
+    if os.environ.get("CYBERDEF_OFFLINE_TEST") == "1":
+        return (base or RAW_BASE).rstrip("/")
+    if base.rstrip("/") not in ("", RAW_BASE):
+        raise SystemExit("plan: CI_RAW_BASE is not honoured in CI (the base is always https://raw.githubusercontent.com; CYBERDEF_OFFLINE_TEST=1 is for offline tests only): refused")
+    return RAW_BASE
 
 
 def ci_commit():
-    """(GITHUB_REPOSITORY, GITHUB_SHA) when this run is a CI run, else None."""
-    sha, repo = os.environ.get("GITHUB_SHA", "").strip(), os.environ.get("GITHUB_REPOSITORY", "").strip()
-    return (repo, sha) if sha and repo else None
+    """(GITHUB_REPOSITORY, GITHUB_SHA) when this run is a CI run, None when neither is set; REFUSES (SystemExit) when exactly one is set (no git fallback), when GITHUB_SHA is not
+    40 lowercase hex digits or GITHUB_REPOSITORY is not owner/name, or when CI_RAW_BASE is foreign without CYBERDEF_OFFLINE_TEST=1."""
+    sha, repo = os.environ.get("GITHUB_SHA", ""), os.environ.get("GITHUB_REPOSITORY", "")
+    if not sha and not repo:
+        return None
+    if not sha or not repo:
+        raise SystemExit("plan: exactly one of GITHUB_SHA and GITHUB_REPOSITORY is set: refused (no git fallback)")
+    if not SHA_RE.fullmatch(sha):
+        raise SystemExit("plan: GITHUB_SHA must be 40 lowercase hex digits (a commit, not a branch name): refused")
+    if not REPO_RE.fullmatch(repo) or {".", ".."} & set(repo.split("/")):
+        raise SystemExit("plan: GITHUB_REPOSITORY must be owner/name (letters, digits, _ . -): refused")
+    raw_base()
+    return repo, sha
 
 
 def fetch_at_commit(path, repo, sha):
-    """the bytes of `path` as committed at `sha`; None on any failure (non-200, timeout, unreachable, empty): the caller then REFUSES (fail closed)."""
-    base = (os.environ.get("CI_RAW_BASE", "").strip() or RAW_BASE).rstrip("/")
+    """the bytes of `path` as committed at `sha`; None on any failure (non-200, redirect, timeout, unreachable, empty): the caller then REFUSES (fail closed)."""
+    base = raw_base()
     try:
-        with urllib.request.urlopen(f"{base}/{repo}/{sha}/{urllib.parse.quote(path)}", timeout=20) as r:
+        with OPENER.open(f"{base}/{repo}/{sha}/{urllib.parse.quote(path)}", timeout=20) as r:
             body = r.read() if r.status == 200 else b""
     except Exception:   # noqa: BLE001  (HTTPError, URLError, timeout, bad URL: every one is a refusal)
         return None
