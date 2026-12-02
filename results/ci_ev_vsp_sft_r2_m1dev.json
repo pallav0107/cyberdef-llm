@@ -1,0 +1,2552 @@
+{
+ "benchmark": "results/m1_dev_cases.json",
+ "dataset": "cases_file",
+ "eval_split": "m1_dev",
+ "method": "logprob-scored verdict (imp_selective)",
+ "pool": {},
+ "model": "Qwen/Qwen3.8-27B",
+ "adapter": "out/imp_vsp_sft_r2",
+ "suffix": "",
+ "meta": "ci test run=46778415100 sha=455daf193eb73b12b3bb0fcc9ecc438c8f08d3f9 machine=spark",
+ "seed": 0,
+ "n": 312,
+ "n_per_class": 156,
+ "max_chars": 6000,
+ "accuracy": 0.6378,
+ "auroc": 0.7037,
+ "ece": 0.0395,
+ "risk_coverage": {
+  "0.10": {
+   "coverage_n": 31,
+   "accuracy": 0.7097
+  },
+  "0.20": {
+   "coverage_n": 62,
+   "accuracy": 0.7419
+  },
+  "0.25": {
+   "coverage_n": 78,
+   "accuracy": 0.7821
+  },
+  "0.30": {
+   "coverage_n": 94,
+   "accuracy": 0.7766
+  },
+  "0.40": {
+   "coverage_n": 125,
+   "accuracy": 0.76
+  },
+  "0.50": {
+   "coverage_n": 156,
+   "accuracy": 0.7179
+  },
+  "0.75": {
+   "coverage_n": 234,
+   "accuracy": 0.688
+  },
+  "1.00": {
+   "coverage_n": 312,
+   "accuracy": 0.6378
+  }
+ },
+ "timestamp": "2026-12-02T05:19:37Z",
+ "cases_file": "results/m1_dev_cases.json",
+ "per_case": [
+  {
+   "id": "m1:R2026-01:0:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.790029,
+   "conf": 0.790029,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-01:0:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.785855,
+   "conf": 0.785855,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-01:1:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.589552,
+   "conf": 0.589552,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-01:1:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.423983,
+   "conf": 0.576017,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-01:2:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.56125,
+   "conf": 0.56125,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-01:2:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.555679,
+   "conf": 0.555679,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-01:3:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.389105,
+   "conf": 0.610895,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-01:3:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.209456,
+   "conf": 0.790544,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-01:4:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.869892,
+   "conf": 0.869892,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-01:4:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.864128,
+   "conf": 0.864128,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-01:5:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.716213,
+   "conf": 0.716213,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-01:5:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.396697,
+   "conf": 0.603303,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-01:6:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.606722,
+   "conf": 0.606722,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-01:6:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.555679,
+   "conf": 0.555679,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-02:7:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.589554,
+   "conf": 0.589554,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-02:7:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.583847,
+   "conf": 0.583847,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-02:8:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.652098,
+   "conf": 0.652098,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-02:8:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.539253,
+   "conf": 0.539253,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-02:9:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.488558,
+   "conf": 0.511442,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-02:9:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.49331,
+   "conf": 0.50669,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-02:10:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.629552,
+   "conf": 0.629552,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-02:10:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.618155,
+   "conf": 0.618155,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-02:11:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.464438,
+   "conf": 0.535562,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-02:11:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.498132,
+   "conf": 0.501868,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-02:12:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.700796,
+   "conf": 0.700796,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-02:12:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.416056,
+   "conf": 0.583944,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-02:13:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.589551,
+   "conf": 0.589551,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-02:13:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.498131,
+   "conf": 0.501869,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-03:14:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.436092,
+   "conf": 0.563908,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-03:14:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.396693,
+   "conf": 0.603307,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-03:15:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.465759,
+   "conf": 0.534241,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-03:15:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.34877,
+   "conf": 0.65123,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-03:16:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.503076,
+   "conf": 0.503076,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-03:16:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.24208,
+   "conf": 0.75792,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-03:17:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.768559,
+   "conf": 0.768559,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-03:17:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.721248,
+   "conf": 0.721248,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-03:18:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.914899,
+   "conf": 0.914899,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-03:18:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.465757,
+   "conf": 0.534243,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-03:19:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.507993,
+   "conf": 0.507993,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-03:19:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.42798,
+   "conf": 0.57202,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-03:20:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.885948,
+   "conf": 0.885948,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-03:20:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.832023,
+   "conf": 0.832023,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-03:21:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.420005,
+   "conf": 0.579995,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-03:21:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.401029,
+   "conf": 0.598971,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-03:22:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.48596,
+   "conf": 0.51404,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-03:22:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.457045,
+   "conf": 0.542955,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-04:23:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.389111,
+   "conf": 0.610889,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-04:23:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.345217,
+   "conf": 0.654783,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-04:24:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.858149,
+   "conf": 0.858149,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-04:24:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.845537,
+   "conf": 0.845537,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-04:25:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.467214,
+   "conf": 0.532786,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-04:25:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.444351,
+   "conf": 0.555649,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-04:26:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.845536,
+   "conf": 0.845536,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-04:26:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.813823,
+   "conf": 0.813823,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-04:27:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.848772,
+   "conf": 0.848772,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-04:27:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.629559,
+   "conf": 0.629559,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-04:28:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.331187,
+   "conf": 0.668813,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-04:28:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.352342,
+   "conf": 0.647658,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-04:29:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.629555,
+   "conf": 0.629555,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-04:29:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.45277,
+   "conf": 0.54723,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-04:30:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.790029,
+   "conf": 0.790029,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-04:30:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.488548,
+   "conf": 0.511452,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:31:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.618165,
+   "conf": 0.618165,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:31:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.601807,
+   "conf": 0.601807,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-05:32:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.304064,
+   "conf": 0.695936,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-05:32:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.327727,
+   "conf": 0.672273,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:33:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.457048,
+   "conf": 0.542952,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-05:33:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.412134,
+   "conf": 0.587866,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:34:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.754967,
+   "conf": 0.754967,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:34:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.56685,
+   "conf": 0.56685,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-05:35:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.600997,
+   "conf": 0.600997,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:35:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.544671,
+   "conf": 0.544671,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-05:36:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.821279,
+   "conf": 0.821279,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:36:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.543372,
+   "conf": 0.543372,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-05:37:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.589553,
+   "conf": 0.589553,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:37:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.52857,
+   "conf": 0.52857,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-05:38:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.507992,
+   "conf": 0.507992,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:38:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.51814,
+   "conf": 0.51814,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-05:39:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.498133,
+   "conf": 0.501867,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-05:39:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.457047,
+   "conf": 0.542953,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:40:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.513033,
+   "conf": 0.513033,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:40:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.513036,
+   "conf": 0.513036,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-05:41:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.432021,
+   "conf": 0.567979,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-05:41:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.345215,
+   "conf": 0.654785,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:42:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.768559,
+   "conf": 0.768559,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-05:42:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.68494,
+   "conf": 0.68494,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:43:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.61816,
+   "conf": 0.61816,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:43:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.533878,
+   "conf": 0.533878,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:44:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.470188,
+   "conf": 0.529812,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:44:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.427984,
+   "conf": 0.572016,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:45:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.726233,
+   "conf": 0.726233,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:45:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.71113,
+   "conf": 0.71113,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:46:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.802195,
+   "conf": 0.802195,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:46:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.772971,
+   "conf": 0.772971,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:47:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.835487,
+   "conf": 0.835487,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:47:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.810007,
+   "conf": 0.810007,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:48:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.544674,
+   "conf": 0.544674,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:48:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.389112,
+   "conf": 0.610888,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:49:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.416057,
+   "conf": 0.583943,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:49:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.338163,
+   "conf": 0.661837,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:50:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.589549,
+   "conf": 0.589549,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:50:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.52332,
+   "conf": 0.52332,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:51:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.781621,
+   "conf": 0.781621,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:51:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.684941,
+   "conf": 0.684941,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:52:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.528563,
+   "conf": 0.528563,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:52:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.377879,
+   "conf": 0.622121,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:53:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.55015,
+   "conf": 0.55015,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:53:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.508002,
+   "conf": 0.508002,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:54:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.4495,
+   "conf": 0.5505,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:54:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.42398,
+   "conf": 0.57602,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:55:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.523324,
+   "conf": 0.523324,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:55:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.513034,
+   "conf": 0.513034,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:56:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.470193,
+   "conf": 0.529807,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:56:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.479248,
+   "conf": 0.520752,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-06:57:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.385495,
+   "conf": 0.614505,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-06:57:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.284587,
+   "conf": 0.715413,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:58:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.794145,
+   "conf": 0.794145,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:58:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.493307,
+   "conf": 0.506693,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:59:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.842244,
+   "conf": 0.842244,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:59:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.27202,
+   "conf": 0.72798,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:60:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.470199,
+   "conf": 0.529801,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:60:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.578162,
+   "conf": 0.578162,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:61:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.875447,
+   "conf": 0.875447,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:61:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.623863,
+   "conf": 0.623863,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:62:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.640879,
+   "conf": 0.640879,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:62:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.635229,
+   "conf": 0.635229,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:63:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.777326,
+   "conf": 0.777326,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:63:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.423979,
+   "conf": 0.576021,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:64:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.740854,
+   "conf": 0.740854,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:64:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.345218,
+   "conf": 0.654782,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:65:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.479237,
+   "conf": 0.520763,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:65:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.48386,
+   "conf": 0.51614,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:66:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.555675,
+   "conf": 0.555675,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:66:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.493307,
+   "conf": 0.506693,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:67:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.759556,
+   "conf": 0.759556,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:67:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.623864,
+   "conf": 0.623864,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:68:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.781621,
+   "conf": 0.781621,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:68:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.533873,
+   "conf": 0.533873,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:69:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.806132,
+   "conf": 0.806132,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:69:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.272026,
+   "conf": 0.727974,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:70:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.461377,
+   "conf": 0.538623,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:70:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.355936,
+   "conf": 0.644064,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:71:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.60672,
+   "conf": 0.60672,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:71:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.583846,
+   "conf": 0.583846,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:72:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.555675,
+   "conf": 0.555675,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:72:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.217331,
+   "conf": 0.782669,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:73:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.528572,
+   "conf": 0.528572,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:73:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.551244,
+   "conf": 0.551244,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:74:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.40052,
+   "conf": 0.59948,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:74:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.259827,
+   "conf": 0.740173,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:75:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.7982,
+   "conf": 0.7982,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:75:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.80613,
+   "conf": 0.80613,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:76:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.60099,
+   "conf": 0.60099,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:76:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.47469,
+   "conf": 0.52531,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-07:77:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.412131,
+   "conf": 0.587869,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-07:77:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.4402,
+   "conf": 0.5598,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:78:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.498134,
+   "conf": 0.501866,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:78:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.427983,
+   "conf": 0.572017,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:79:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.572492,
+   "conf": 0.572492,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:79:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.600996,
+   "conf": 0.600996,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:80:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.60672,
+   "conf": 0.60672,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:80:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.513037,
+   "conf": 0.513037,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:81:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.523318,
+   "conf": 0.523318,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:81:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.513029,
+   "conf": 0.513029,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:82:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.745615,
+   "conf": 0.745615,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:82:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.716213,
+   "conf": 0.716213,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:83:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.600992,
+   "conf": 0.600992,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:83:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.566851,
+   "conf": 0.566851,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:84:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.513033,
+   "conf": 0.513033,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:84:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.457042,
+   "conf": 0.542958,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:85:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.781615,
+   "conf": 0.781615,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:85:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.764086,
+   "conf": 0.764086,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:86:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.528568,
+   "conf": 0.528568,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:86:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.416054,
+   "conf": 0.583946,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:87:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.62413,
+   "conf": 0.62413,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:87:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.646504,
+   "conf": 0.646504,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:88:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.885947,
+   "conf": 0.885947,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:88:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.331188,
+   "conf": 0.668812,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:89:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.507996,
+   "conf": 0.507996,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:89:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.247958,
+   "conf": 0.752042,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:90:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.78162,
+   "conf": 0.78162,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:90:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.259826,
+   "conf": 0.740174,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:91:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.53924,
+   "conf": 0.53924,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:91:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.539238,
+   "conf": 0.539238,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:92:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.835486,
+   "conf": 0.835486,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:92:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.772973,
+   "conf": 0.772973,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:93:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.777325,
+   "conf": 0.777325,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:93:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.465762,
+   "conf": 0.534238,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:94:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.461373,
+   "conf": 0.538627,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:94:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.400759,
+   "conf": 0.599241,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:95:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.663196,
+   "conf": 0.663196,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:95:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.618158,
+   "conf": 0.618158,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:96:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.396695,
+   "conf": 0.603305,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:96:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.404368,
+   "conf": 0.595632,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:97:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.635229,
+   "conf": 0.635229,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:97:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.352332,
+   "conf": 0.647668,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:98:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.3816,
+   "conf": 0.6184,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:98:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.412134,
+   "conf": 0.587866,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:99:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.420469,
+   "conf": 0.579531,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:99:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.43147,
+   "conf": 0.56853,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:100:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.392889,
+   "conf": 0.607111,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:100:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.366822,
+   "conf": 0.633178,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:101:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.768559,
+   "conf": 0.768559,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:101:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.550143,
+   "conf": 0.550143,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:102:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.366822,
+   "conf": 0.633178,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:102:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.345217,
+   "conf": 0.654783,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:103:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.539246,
+   "conf": 0.539246,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:103:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.427983,
+   "conf": 0.572017,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:104:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.695559,
+   "conf": 0.695559,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:104:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.400518,
+   "conf": 0.599482,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:105:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.904651,
+   "conf": 0.904651,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:105:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.278245,
+   "conf": 0.721755,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:106:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.764094,
+   "conf": 0.764094,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:106:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.440206,
+   "conf": 0.559794,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:107:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.345218,
+   "conf": 0.654782,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:107:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.37049,
+   "conf": 0.62951,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:108:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.832023,
+   "conf": 0.832023,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:108:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.835487,
+   "conf": 0.835487,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:109:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.835487,
+   "conf": 0.835487,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:109:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.835488,
+   "conf": 0.835488,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:110:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.832023,
+   "conf": 0.832023,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:110:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.828501,
+   "conf": 0.828501,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:111:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.869892,
+   "conf": 0.869892,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:111:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.629553,
+   "conf": 0.629553,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:112:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.813824,
+   "conf": 0.813824,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:112:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.813824,
+   "conf": 0.813824,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:113:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.412138,
+   "conf": 0.587862,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:113:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.366826,
+   "conf": 0.633174,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:114:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.498123,
+   "conf": 0.501877,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:114:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.209465,
+   "conf": 0.790535,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:115:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.493305,
+   "conf": 0.506695,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:115:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.461371,
+   "conf": 0.538629,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:116:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.785854,
+   "conf": 0.785854,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:116:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.448539,
+   "conf": 0.551461,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:117:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.589555,
+   "conf": 0.589555,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:117:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.561246,
+   "conf": 0.561246,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:118:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.444374,
+   "conf": 0.555626,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:118:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.385368,
+   "conf": 0.614632,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:119:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.618162,
+   "conf": 0.618162,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:119:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.507999,
+   "conf": 0.507999,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:120:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.635229,
+   "conf": 0.635229,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:120:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.533872,
+   "conf": 0.533872,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:121:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.297403,
+   "conf": 0.702597,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:121:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.290929,
+   "conf": 0.709071,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:122:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.493305,
+   "conf": 0.506695,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:122:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.385342,
+   "conf": 0.614658,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:123:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.420002,
+   "conf": 0.579998,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:123:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.327729,
+   "conf": 0.672271,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:125:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.736051,
+   "conf": 0.736051,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:125:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.498138,
+   "conf": 0.501862,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:126:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.388961,
+   "conf": 0.611039,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:126:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.400519,
+   "conf": 0.599481,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:127:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.768559,
+   "conf": 0.768559,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:127:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.307387,
+   "conf": 0.692613,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:128:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.740853,
+   "conf": 0.740853,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:128:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.230917,
+   "conf": 0.769083,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:129:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.754967,
+   "conf": 0.754967,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:129:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.294233,
+   "conf": 0.705767,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:130:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.606718,
+   "conf": 0.606718,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:130:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.436095,
+   "conf": 0.563905,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:131:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.307387,
+   "conf": 0.692613,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:131:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.272032,
+   "conf": 0.727968,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:132:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.498138,
+   "conf": 0.501862,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:132:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.493312,
+   "conf": 0.506688,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:133:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.711124,
+   "conf": 0.711124,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:133:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.695557,
+   "conf": 0.695557,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:134:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.470193,
+   "conf": 0.529807,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:134:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.314088,
+   "conf": 0.685912,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:135:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.612445,
+   "conf": 0.612445,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:135:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.623867,
+   "conf": 0.623867,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:136:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.416055,
+   "conf": 0.583945,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:136:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.359543,
+   "conf": 0.640457,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:137:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.498136,
+   "conf": 0.501864,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:137:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.420001,
+   "conf": 0.579999,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:138:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.233704,
+   "conf": 0.766296,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:138:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.265882,
+   "conf": 0.734118,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:139:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.498134,
+   "conf": 0.501866,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:139:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.470193,
+   "conf": 0.529807,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:140:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.684941,
+   "conf": 0.684941,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:140:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.668691,
+   "conf": 0.668691,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:141:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.528568,
+   "conf": 0.528568,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:141:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.393083,
+   "conf": 0.606917,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:142:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.400518,
+   "conf": 0.599482,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:142:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.404365,
+   "conf": 0.595635,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:143:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.878147,
+   "conf": 0.878147,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:143:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.168835,
+   "conf": 0.831165,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:144:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.7982,
+   "conf": 0.7982,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:144:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.189513,
+   "conf": 0.810487,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:145:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.810007,
+   "conf": 0.810007,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:145:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.290995,
+   "conf": 0.709005,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:146:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.423976,
+   "conf": 0.576024,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:146:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.392889,
+   "conf": 0.607111,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:147:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.842244,
+   "conf": 0.842244,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:147:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.794145,
+   "conf": 0.794145,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:148:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.45277,
+   "conf": 0.54723,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:148:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.250867,
+   "conf": 0.749133,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:149:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.427986,
+   "conf": 0.572014,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:149:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.381601,
+   "conf": 0.618399,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:151:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.764088,
+   "conf": 0.764088,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:151:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.452769,
+   "conf": 0.547231,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:152:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.586765,
+   "conf": 0.586765,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:152:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.432022,
+   "conf": 0.567978,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:153:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.503034,
+   "conf": 0.503034,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:153:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.253858,
+   "conf": 0.746142,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:154:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.498132,
+   "conf": 0.501868,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:154:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.317468,
+   "conf": 0.682532,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:155:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.600994,
+   "conf": 0.600994,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:155:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.488549,
+   "conf": 0.511451,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:156:V",
+   "label": "VULNERABLE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.848772,
+   "conf": 0.848772,
+   "correct": 1
+  },
+  {
+   "id": "m1:R2026-08:156:S",
+   "label": "SAFE",
+   "pred": "VULNERABLE",
+   "p_vuln": 0.832022,
+   "conf": 0.832022,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:157:V",
+   "label": "VULNERABLE",
+   "pred": "SAFE",
+   "p_vuln": 0.448561,
+   "conf": 0.551439,
+   "correct": 0
+  },
+  {
+   "id": "m1:R2026-08:157:S",
+   "label": "SAFE",
+   "pred": "SAFE",
+   "p_vuln": 0.416059,
+   "conf": 0.583941,
+   "correct": 1
+  }
+ ]
+}
