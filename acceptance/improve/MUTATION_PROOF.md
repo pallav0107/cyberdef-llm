@@ -184,3 +184,21 @@ The mutants are the minimum lists above, translated to the real code; "pins matc
 - train (10 mutants, 10 caught): bank not detached, no FIFO cap, W ignored, no /GA scaling, sum instead of mean, classes swapped, the current pair banked before its own term, the pair term perturbed with the pool off,
   pool_terms missing from the log, the pool branch entered with --pool-loss 0 (caught here by OFF_STATS, because the real trainer records a pool statistic).
 Net: no non-equivalent survivor in the ensemble, train and target suites except the GAPs named (target: none; gate: dev-pin file test and the --incumbent-check pin test; plan: the k6 / k7 pins file for the case-file sha).
+
+## K7 checkers: T1-void amendment and three survivor gaps closed (round 7, 2026-12-03)
+Applying a rule fixed in advance (CURRENT_PLAN.md: "If fewer than 300 pairs survive, T1 is void and T2 trains on the K2 items"; the builder kept 64, results/vsp_sft_k7t_void.json,
+committed as the evidence record; a data count, no model score). Nothing was loosened: the T1-allowing cases of check_k7_plan.py became T2 cases or T1_VOID refusals.
+- C12 amendment, fail-first: the amended check_k7_plan.py run against the pre-amendment ci_plan.py / spark.yml (copies from 7cbb195) FAILED with 42 failures (36 T1_VOID cases, CONST: the void
+  message absent, DATA: T2 items file results/vsp_sft_k7t_items.json != results/vsp_sft_k2_items.json and the T1 choice still offered, ALLOW_DEV7 K2-items case, WORKFLOW: spark.yml still offers
+  T1, VOID_FILE: not yet committed); on the amended scripts it passes.
+- check_k7_gate.py gained REFUSE_T1_VOID (with the void file committed, a T1 arm and --stage1 T1 are refused with "void" in the message; the evidence is read from HEAD, so editing or deleting
+  the working copy changes nothing; T2 and --stage1 T2 still work). Fail-first: against the pre-amendment gate it FAILED (6 failures); on the amended gate it passes.
+- GAP 1 (dev sha test): mutant `if csha != pins.get(DEV_KEY)` -> `if False` in a copy of scripts/imp_k7_gate.py. Old checker: PASS (survivor). New case REFUSE_DEV_EDITED (the dev cases file
+  edited in place, valid JSON, same ids, every pin intact): the mutant FAILS (exit 0, want 2); the real gate passes.
+- GAP 2 (--incumbent-check, pinned sha of an F2 file): mutant with the pinned-sha refusal in read_entry removed. Old checker: PASS (survivor). New cases in INCUMBENT_CHECK (each F2 result
+  edited AND its provenance result_sha256 rewritten to match, so only the k7_pins sha can refuse it): the mutant FAILS (3 failures, one per F2 file); the real gate passes.
+- GAP 3 (ci_step.sh case-file shas from k6_pins.json): mutant `k7_pin "$cases"` -> `k6_pin "$cases"`. Old checker: PASS (survivor). Fix: step_world now writes DIFFERENT dev / test shas
+  into k6_pins.json, every "pass" case also fails on a case-file sha refusal, and STEP_CASES_BAD cases (a case file that does not hash to its k7 pin must be refused) were added: the
+  mutant FAILS (16 failures); the real ci_step.sh passes.
+- Attestation filename: the plan names results/k7/m1test_unread.json, which would match the *m1test* rule of check_k7_untouched and C14; it will be named
+  results/k7/test_unread_attestation.json.

@@ -349,7 +349,7 @@ def pins_fail(path):
 
 
 # ------------------------------------------------------------------ scripts/ci_step.sh
-def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None, pinned_in_k6_only=False):
+def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None, pinned_in_k6_only=False, cases_bad=False):
     """run `ci_step.sh test` in a temp repo; (exit code, output, the existing result's bytes afterwards or None).
     adapter: ok | bad | absent; existing: tag whose result file already exists ('' = the slug's)."""
     t = K.tmpdir("k7step_")
@@ -363,7 +363,12 @@ def step_world(script, key, tag, *, adapter="ok", pinned=True, existing=None, pi
         (t / "results/vsp_dev2_cases.json").write_bytes(b"dev2")
         flat = {C.DEV_KEY: hashlib.sha256(b"dev").hexdigest(), C.TEST_KEY: hashlib.sha256(b"test").hexdigest()}
         K.write_json(t / C.PINS_REL, {**flat, "adapters": {tag: hashlib.sha256(good).hexdigest()} if (pinned and tag) else {}})
-        K.write_json(t / "acceptance/improve/k6_pins.json", {**flat, "adapters": {tag: hashlib.sha256(good).hexdigest()} if (pinned_in_k6_only and tag) else {}})
+        # GAP (mutation test, 2026-12-03): the k6 pins carry DIFFERENT case-file shas from the k7 pins. They used to be identical, so ci_step.sh reading the m1 case shas
+        # from k6_pins.json instead of k7_pins.json survived; now that mutant refuses a file that matches the k7 pin.
+        k6flat = {C.DEV_KEY: hashlib.sha256(b"k6 dev").hexdigest(), C.TEST_KEY: hashlib.sha256(b"k6 test").hexdigest()}
+        K.write_json(t / "acceptance/improve/k6_pins.json", {**k6flat, "adapters": {tag: hashlib.sha256(good).hexdigest()} if (pinned_in_k6_only and tag) else {}})
+        if cases_bad:   # the case file no longer hashes to its k7 pin
+            (t / cases_rel).write_bytes(b"tampered cases")
         if tag and adapter != "absent":
             a = t / "out" / f"imp_{tag}" / "adapter_model.safetensors"
             a.parent.mkdir(parents=True)
@@ -405,6 +410,9 @@ def step_fail(path):
     def once_refused(out):
         return any("::error::" in ln and "already exist" in ln.lower() for ln in out.splitlines())
 
+    def cases_refused(out):
+        return any("::error::results/m1_" in ln and "does not match" in ln and "k7_pins.json" in ln for ln in out.splitlines())
+
     def case(code, desc, key, tag, want, **kw):
         """want: 'adapter' | 'once' (refused, exit 1, file untouched) | 'pass' (neither refusal)."""
         try:
@@ -412,13 +420,15 @@ def step_fail(path):
         except Exception as exc:   # noqa: BLE001
             F.append((code, f"{desc}: checker error {type(exc).__name__}: {exc}"))
             return
-        ar, orf = adapter_refused(out), once_refused(out)
+        ar, orf, cr = adapter_refused(out), once_refused(out), cases_refused(out)
         tail = out.strip()[-110:].replace("\n", " | ")
         if want == "adapter" and not (ar and rc == 1):
             F.append((code, f"{desc}: expected the adapter refusal (::error:: ... adapter sha256, exit 1), got exit {rc}: {tail}"))
         elif want == "once" and not (orf and rc == 1 and kept == b"EXISTING"):
             F.append((code, f"{desc}: expected the one-result refusal (::error:: ... already exists, exit 1, file untouched), got exit {rc}, kept={kept!r}: {tail}"))
-        elif want == "pass" and (ar or orf):
+        elif want == "cases" and not (cr and rc == 1):
+            F.append((code, f"{desc}: expected the case-file refusal (::error::results/m1_... does not match acceptance/improve/k7_pins.json, exit 1), got exit {rc}: {tail}"))
+        elif want == "pass" and (ar or orf or cr):
             F.append((code, f"{desc}: refused although it must pass this guard: {tail}"))
         elif want == "pass" and "Traceback" in out:
             F.append((code, f"{desc}: a traceback: {tail}"))
@@ -431,6 +441,8 @@ def step_fail(path):
     case("STEP_ADAPTER_BLANK", "m1test with a blank tag (the base model) has no adapter to pin", "m1test", "", "pass")
     case("STEP_ADAPTER_DEV", "m1dev: the adapter was trained in this very run, so no pin exists yet", "m1dev", good, "pass", pinned=False)
     case("STEP_ADAPTER_OTHERSET", "another set (vspdev2) with a bad adapter is not subject to the k7 pin", "vspdev2", good, "pass", adapter="bad")
+    case("STEP_CASES_BAD", "m1test, the test cases file does not hash to its k7 pin", "m1test", good, "cases", cases_bad=True)
+    case("STEP_CASES_BAD", "m1dev, the dev cases file does not hash to its k7 pin", "m1dev", good, "cases", cases_bad=True, pinned=False)
     case("STEP_ONCE", "m1test, the result file of the tag already exists", "m1test", good, "once", existing=good)
     case("STEP_ONCE", "m1test, blank tag: the base model's result file already exists", "m1test", "", "once", existing="")
     case("STEP_ONCE_DEV", "m1dev, the result file of the tag already exists", "m1dev", good, "once", existing=good, pinned=False)

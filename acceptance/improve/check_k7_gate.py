@@ -683,6 +683,24 @@ def suite(gate, scripts, only=None):
     refuse_case("REFUSE_R6_UNPINNED", "no round6_dev object", W, pins_drop=lambda p: p.pop("round6_dev"))
     refuse_case("REFUSE_R6_UNPINNED", "an empty pins file", W, pins_drop=lambda p: p.clear())
 
+    def dev_edited_in_place():
+        """GAP (mutation test, 2026-12-03): the check "the dev cases file equals the pinned dev sha" survived. The provenance cases_file_sha256 of every entry is compared
+        with the PIN, not with the opened file, so a dev file edited in place (same ids, valid JSON) with every pin intact is caught only by that check."""
+        w = lab.world("devedit")
+        orig = w.dev_path.read_bytes()
+        try:
+            obj = json.loads(orig.decode("utf-8"))
+            obj["edited_in_place"] = True
+            w.dev_path.write_text(json.dumps(obj), encoding="utf-8")
+            if C.sha256_file(w.dev_path) == w.dev_sha:
+                raise C.FixtureError("the edited dev file still has the pinned sha")
+            rc, so, se, dec, out = w.run(w.manifest())   # w.run rewrites the pins from the ORIGINAL dev sha, the entries' provenance carry it too: every pin intact
+            if rc != 2 or out.is_file() or "Traceback" in se or not se.strip():
+                fail("REFUSE_DEV_EDITED", f"a dev_cases file edited in place with every pin intact: exit {rc} (want 2), output written={out.is_file()}, stderr {se.strip()[-100:]!r}")
+        finally:
+            w.dev_path.write_bytes(orig)
+    guard("REFUSE_DEV_EDITED", "dev file edited in place", dev_edited_in_place)
+
     def edited_r6():
         w = lab.world("edit")
         orig = dict(w.pins()["round6_dev"]["vsp_final_k4b"])
@@ -822,6 +840,22 @@ def incumbent_fixture(lab, fail):
         fail("INCUMBENT_CHECK", f"--incumbent-check created or removed files: {sorted(set(after) ^ set(before))}")
     if re.search(r"E9|T1|T2|challenger", so):
         fail("INCUMBENT_CHECK", "--incumbent-check printed something about E9 or a challenger")
+    # GAP (mutation test, 2026-12-03): "--incumbent-check without the pinned-sha test of an F2 file" survived, because the case below edits the result only and the
+    # provenance result_sha256 refuses it. Edit an F2 result AND rewrite its provenance result_sha256 to match (edit_res): only the k7_pins sha can notice.
+    for tag in C.INC:
+        res = tree / f"results/ci_ev_{tag}_m1dev.json"
+        ent = {"result": str(res), "provenance": str(res) + ".provenance.json"}
+        keep = (res.read_bytes(), Path(ent["provenance"]).read_bytes())
+        edit_res(ent, lambda r: r["per_case"][0].update(p_vuln=0.123456))
+        prov = json.loads(Path(ent["provenance"]).read_text())
+        if prov.get("result_sha256") != C.sha256_file(res) or res.read_bytes() == keep[0]:
+            fail("FIXTURE", f"the edited {tag} result does not carry a consistent provenance result_sha256")
+        rc, so, se = C.run_script(tree / "scripts/imp_k7_gate.py", ["--incumbent-check"], tree)
+        if rc != 2 or so.strip():
+            fail("INCUMBENT_CHECK", f"--incumbent-check accepted an F2 result ({tag}) edited together with its provenance result_sha256 (only the pinned sha256 can refuse it): "
+                                    f"exit {rc} (want 2), stdout {so.strip()[:100]!r}")
+        res.write_bytes(keep[0])
+        Path(ent["provenance"]).write_bytes(keep[1])
     # a tampered pinned file is refused even here
     p = tree / "results/ci_ev_vsp_sft_r2_m1dev.json"
     p.write_text(p.read_text() + " ")
