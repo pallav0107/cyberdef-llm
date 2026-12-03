@@ -1,0 +1,96 @@
+{
+ "exposure_note": "descriptive read of retired F2 M1-test per-case scores; log these three files as exposure in the next pre-registration. No other per-case file was opened.",
+ "model": "pair margin d = s_vuln - s_safe; s_b^2 = var(m) - var(d)/4; implied pooled AUROC = Phi(delta / sqrt(2 s_b^2 + var(d)))",
+ "opened_files": [
+  {
+   "path": "results/ci_ev_vsp_sft_r2_m1test.json",
+   "sha256": "e876e0225496d7673e54e63076e5df55fb0e496dac7dbfd9b02dad63a0dd8f40"
+  },
+  {
+   "path": "results/ci_ev_vsp_sft_r2_s1_m1test.json",
+   "sha256": "0ef2449107f9265aef570679b6cb4c0affb49717de95503286b3435b86c8c3d5"
+  },
+  {
+   "path": "results/ci_ev_vsp_sft_r2_s2_m1test.json",
+   "sha256": "75fff8b559bc792a28f2b8e5688049e6b3c8163bc33cec97c87ea638f98ab6c5"
+  }
+ ],
+ "per_file": {
+  "results/ci_ev_vsp_sft_r2_m1test.json": {
+   "logit": {
+    "between_pair_sd": 0.49882035783258216,
+    "empirical_pooled_auroc_of_retired_run": 0.7060275555399941,
+    "implied_pooled_auroc": 0.7096477341163978,
+    "margin_multiple_for_0.90": 2.320155432826488,
+    "n_pairs": 239,
+    "within_pair_margin_mean": 0.5768556743841617,
+    "within_pair_margin_sd": 0.7700869659477231,
+    "within_pair_noise_sd": 0.5445337157250089,
+    "within_pair_win_rate": 0.7656903765690377
+   },
+   "n_pairs": 239,
+   "raw_p_vuln": {
+    "between_pair_sd": 0.10962590489089802,
+    "empirical_pooled_auroc_of_retired_run": 0.7060275555399941,
+    "implied_pooled_auroc": 0.7099300699697206,
+    "margin_multiple_for_0.90": 2.3166971846525315,
+    "n_pairs": 239,
+    "within_pair_margin_mean": 0.12570458158995815,
+    "within_pair_margin_sd": 0.16613916882000568,
+    "within_pair_noise_sd": 0.11747813289332264,
+    "within_pair_win_rate": 0.7656903765690377
+   }
+  },
+  "results/ci_ev_vsp_sft_r2_s1_m1test.json": {
+   "logit": {
+    "between_pair_sd": 0.38549639559983184,
+    "empirical_pooled_auroc_of_retired_run": 0.7311584180949213,
+    "implied_pooled_auroc": 0.7274833645874293,
+    "margin_multiple_for_0.90": 2.1174993803257443,
+    "n_pairs": 239,
+    "within_pair_margin_mean": 0.5780152479829992,
+    "within_pair_margin_sd": 0.7841601941086154,
+    "within_pair_noise_sd": 0.5544849907907613,
+    "within_pair_win_rate": 0.8242677824267782
+   },
+   "n_pairs": 239,
+   "raw_p_vuln": {
+    "between_pair_sd": 0.08668933045294952,
+    "empirical_pooled_auroc_of_retired_run": 0.7311584180949213,
+    "implied_pooled_auroc": 0.7334511567605588,
+    "margin_multiple_for_0.90": 2.056126686328682,
+    "n_pairs": 239,
+    "within_pair_margin_mean": 0.1252078870292887,
+    "within_pair_margin_sd": 0.15913618182283704,
+    "within_pair_noise_sd": 0.11252627329906346,
+    "within_pair_win_rate": 0.8242677824267782
+   }
+  },
+  "results/ci_ev_vsp_sft_r2_s2_m1test.json": {
+   "logit": {
+    "between_pair_sd": 0.49582997189699446,
+    "empirical_pooled_auroc_of_retired_run": 0.7203217730782024,
+    "implied_pooled_auroc": 0.7120450283850518,
+    "margin_multiple_for_0.90": 2.2910666578699006,
+    "n_pairs": 239,
+    "within_pair_margin_mean": 0.6021469754901496,
+    "within_pair_margin_sd": 0.816764821701013,
+    "within_pair_noise_sd": 0.5775399440594077,
+    "within_pair_win_rate": 0.8493723849372385
+   },
+   "n_pairs": 239,
+   "raw_p_vuln": {
+    "between_pair_sd": 0.10487838495822603,
+    "empirical_pooled_auroc_of_retired_run": 0.7203217730782024,
+    "implied_pooled_auroc": 0.7178351888324928,
+    "margin_multiple_for_0.90": 2.2232850176172922,
+    "n_pairs": 239,
+    "within_pair_margin_mean": 0.12755618828451884,
+    "within_pair_margin_sd": 0.16422558331746062,
+    "within_pair_noise_sd": 0.11612502360809275,
+    "within_pair_win_rate": 0.8493723849372385
+   }
+  }
+ },
+ "score": "logit(p_vuln); raw_p_vuln reported beside it"
+}
