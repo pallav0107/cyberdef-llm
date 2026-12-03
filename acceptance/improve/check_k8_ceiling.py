@@ -41,6 +41,7 @@ HEADER = ["id", "pair", "month", "repo", "commit_url", "file", "func_name", "cwe
           "decidable_fn", "decidable_ctx", "needs", "notes"]
 BLANK_COLS = ["label_ok", "decidable_fn", "decidable_ctx", "needs", "notes"]
 Z = 1.959963984540054
+TABLE_TOL = 0.001
 RESULTS = {}
 
 
@@ -162,7 +163,9 @@ def check_ceiling():
     # own formula against the five fixtures of the plan (3 decimals): proves THIS checker's formula first
     fx = [((1, 0.4, 0.72), 0.899), ((0.85, 1.0, 0.72), 0.925), ((0.85, 0.4, 0.72), 0.814),
           ((0.85, 0.3, 0.65), 0.757), ((0.95, 0.5, 0.72), 0.900)]
-    bad = [(a, round(ceiling(*a), 3), b) for a, b in fx if round(ceiling(*a), 3) != b]
+    # The plan's table is a rounded printout: four rows agree to 3 decimals, (0.85, 0.3, 0.65) is 0.7565 by the stated
+    # formula against 0.757 in the table, so the fixtures are compared within 0.001 (one unit of the third decimal).
+    bad = [(a, round(ceiling(*a), 4), b) for a, b in fx if abs(ceiling(*a) - b) > TABLE_TOL]
     report("ceiling_own_formula_matches_plan_table", not bad, f"{bad}")
     ok &= not bad
     if not SCRIPT.exists():
@@ -191,7 +194,7 @@ def check_ceiling():
             got = json.load(open(out))
             exp = expected(rows, au)
             bad = compare(got, exp)
-            good = not bad and round(got["ceiling"]["fn_point"], 3) == want
+            good = not bad and abs(got["ceiling"]["fn_point"] - want) <= TABLE_TOL
             report(f"ceiling_table_row_{i}", good, f"fn_point={got['ceiling']['fn_point']:.4f} want {want} {bad[:2]}")
             ok &= good
         # Wilson intervals, f over Y rows only, kill rules: property test against the checker's own implementation
