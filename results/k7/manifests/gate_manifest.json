@@ -1,0 +1,157 @@
+{
+ "dev_cases": "results/m1_dev_cases.json",
+ "pre_registration": "acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md",
+ "arms": {
+  "base": {
+   "result": "results/ci_ev_qwen3.8-27b_m1dev.json",
+   "provenance": "results/ci_ev_qwen3.8-27b_m1dev.json.provenance.json",
+   "adapter": "",
+   "run_id": "46778247666"
+  },
+  "INC": [
+   {
+    "result": "results/ci_ev_vsp_sft_r2_m1dev.json",
+    "provenance": "results/ci_ev_vsp_sft_r2_m1dev.json.provenance.json",
+    "adapter": "vsp_sft_r2",
+    "run_id": "46778415100"
+   },
+   {
+    "result": "results/ci_ev_vsp_sft_r2_s1_m1dev.json",
+    "provenance": "results/ci_ev_vsp_sft_r2_s1_m1dev.json.provenance.json",
+    "adapter": "vsp_sft_r2_s1",
+    "run_id": "46778427735"
+   },
+   {
+    "result": "results/ci_ev_vsp_sft_r2_s2_m1dev.json",
+    "provenance": "results/ci_ev_vsp_sft_r2_s2_m1dev.json.provenance.json",
+    "adapter": "vsp_sft_r2_s2",
+    "run_id": "46778439834"
+   }
+  ],
+  "E9": [
+   {
+    "result": "results/ci_ev_vsp_sft_r1_m1dev.json",
+    "provenance": "results/ci_ev_vsp_sft_r1_m1dev.json.provenance.json",
+    "adapter": "vsp_sft_r1",
+    "run_id": "46778373236"
+   },
+   {
+    "result": "results/ci_ev_vsp_sft_r1_s1_m1dev.json",
+    "provenance": "results/ci_ev_vsp_sft_r1_s1_m1dev.json.provenance.json",
+    "adapter": "vsp_sft_r1_s1",
+    "run_id": "46778387445"
+   },
+   {
+    "result": "results/ci_ev_vsp_sft_r1_s2_m1dev.json",
+    "provenance": "results/ci_ev_vsp_sft_r1_s2_m1dev.json.provenance.json",
+    "adapter": "vsp_sft_r1_s2",
+    "run_id": "46778399803"
+   },
+   {
+    "result": "results/ci_ev_vsp_sft_r2_m1dev.json",
+    "provenance": "results/ci_ev_vsp_sft_r2_m1dev.json.provenance.json",
+    "adapter": "vsp_sft_r2",
+    "run_id": "46778415100"
+   },
+   {
+    "result": "results/ci_ev_vsp_sft_r2_s1_m1dev.json",
+    "provenance": "results/ci_ev_vsp_sft_r2_s1_m1dev.json.provenance.json",
+    "adapter": "vsp_sft_r2_s1",
+    "run_id": "46778427735"
+   },
+   {
+    "result": "results/ci_ev_vsp_sft_r2_s2_m1dev.json",
+    "provenance": "results/ci_ev_vsp_sft_r2_s2_m1dev.json.provenance.json",
+    "adapter": "vsp_sft_r2_s2",
+    "run_id": "46778439834"
+   },
+   {
+    "result": "results/ci_ev_vsp_final_k4b_m1dev.json",
+    "provenance": "results/ci_ev_vsp_final_k4b_m1dev.json.provenance.json",
+    "adapter": "vsp_final_k4b",
+    "run_id": "46778452752"
+   },
+   {
+    "result": "results/ci_ev_vsp_final_k4b_s1_m1dev.json",
+    "provenance": "results/ci_ev_vsp_final_k4b_s1_m1dev.json.provenance.json",
+    "adapter": "vsp_final_k4b_s1",
+    "run_id": "46778466304"
+   },
+   {
+    "result": "results/ci_ev_vsp_final_k4b_s2_r2_m1dev.json",
+    "provenance": "results/ci_ev_vsp_final_k4b_s2_r2_m1dev.json.provenance.json",
+    "adapter": "vsp_final_k4b_s2_r2",
+    "run_id": "46778478882"
+   }
+  ]
+ },
+ "ci_runs": [
+  {
+   "run_id": "46778247666",
+   "tag": "",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778373236",
+   "tag": "vsp_sft_r1",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778387445",
+   "tag": "vsp_sft_r1_s1",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778399803",
+   "tag": "vsp_sft_r1_s2",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778415100",
+   "tag": "vsp_sft_r2",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778427735",
+   "tag": "vsp_sft_r2_s1",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778439834",
+   "tag": "vsp_sft_r2_s2",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778452752",
+   "tag": "vsp_final_k4b",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778466304",
+   "tag": "vsp_final_k4b_s1",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778478882",
+   "tag": "vsp_final_k4b_s2_r2",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46957653980",
+   "tag": "vsp_k7_t2",
+   "set": "m1dev",
+   "status": "registered",
+   "evidence": "round-7 T2 seed 0; stage-1 STOP (results/k7/stage1_T2.json); not an arm of the gate"
+  }
+ ]
+}

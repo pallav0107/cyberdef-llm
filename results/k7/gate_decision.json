@@ -1,0 +1,235 @@
+{
+ "carrier": "INC",
+ "route": "INCUMBENT",
+ "carrier_adapters": [
+  "vsp_sft_r2",
+  "vsp_sft_r2_s1",
+  "vsp_sft_r2_s2"
+ ],
+ "carrier_adapter_sha256": {
+  "vsp_sft_r2": "f2a11993fd281023edcac929130d222da2104caf2cce54c2e8bca964337d60ce",
+  "vsp_sft_r2_s1": "8efb2030acbfdce00fd6c1f56b450c0940792843841c68c222e02a91980718f6",
+  "vsp_sft_r2_s2": "ac54e0576fe2b2faac770aeff4182471e1285b284ff8d3d7605de6892bda1fda"
+ },
+ "S": {
+  "INC": 0.703094181459566,
+  "E9": 0.711887738330046
+ },
+ "S_halves": {
+  "INC": {
+   "H0": 0.7070060458263475,
+   "H1": 0.7026370370370371
+  },
+  "E9": {
+   "H0": 0.7170400853528426,
+   "H1": 0.7088
+  }
+ },
+ "halves": {
+  "H0": [
+   "zephyrproject-rtos/zephyr",
+   "deskflow/deskflow",
+   "openssl/openssl",
+   "coturn/coturn",
+   "libvips/libvips",
+   "gpac/gpac",
+   "tesseract-ocr/tesseract",
+   "allinurl/goaccess",
+   "capstone-engine/capstone",
+   "espressif/esp-idf",
+   "libfuse/sshfs",
+   "open5gs/open5gs",
+   "openwrt/odhcpd",
+   "78/xiaozhi-esp32",
+   "apache/mynewt-nimble",
+   "artifexsoftware/mupdf",
+   "dcmtk/dcmtk",
+   "eradman/entr",
+   "ffmpeg/ffmpeg",
+   "freetype/freetype",
+   "gphoto/libgphoto2",
+   "halfgaar/flashmq",
+   "janmojzis/tinyssh",
+   "libxls/libxls",
+   "m2team/nanazip",
+   "marlinfirmware/marlin",
+   "michaelrsweet/mxml",
+   "mrubyc/mrubyc",
+   "mz-automation/libiec61850",
+   "nilfs-dev/nilfs-utils",
+   "npitre/cramfs-tools",
+   "openidc/liboauth2",
+   "podofo/podofo",
+   "pupnp/pupnp",
+   "quickjs-ng/quickjs",
+   "rizinorg/rizin",
+   "s-100expertteam/opens100",
+   "sahlberg/libnfs",
+   "seladb/pcapplusplus",
+   "sqlite/sqlite",
+   "thorvg/thorvg",
+   "ton-blockchain/ton",
+   "uhop/node-re2"
+  ],
+  "H1": [
+   "academysoftwarefoundation/openexr",
+   "libevent/libevent",
+   "strukturag/libheif",
+   "freerdp/freerdp",
+   "assimp/assimp",
+   "libgit2/libgit2",
+   "valkey-io/valkey",
+   "alsa-project/alsa-lib",
+   "contiki-ng/contiki-ng",
+   "freecad/freecad",
+   "liftoff-sr/cipster",
+   "opensips/opensips",
+   "sumatrapdfreader/sumatrapdf",
+   "any1/neatvnc",
+   "arduino/arduinocore-avr",
+   "baresip/re",
+   "electron/electron",
+   "exiv2/exiv2",
+   "flameshot-org/flameshot",
+   "golioth/golioth-firmware-sdk",
+   "h2o/quicly",
+   "internationalcolorconsortium/iccdev",
+   "js8call-improved/js8call-improved",
+   "linuxdeepin/dde-control-center",
+   "marcobambini/gravity",
+   "mborgerding/kissfft",
+   "mm2/little-cms",
+   "muttmua/mutt",
+   "nanomq/nanonng",
+   "noirotm/flvmeta",
+   "oisf/suricata",
+   "osquery/osquery",
+   "proftpd/proftpd",
+   "pymumu/smartdns",
+   "redis/redis",
+   "rizinorg/rz-libdemangle",
+   "sagredo-dev/qmail",
+   "sbabic/swupdate",
+   "snes9xgit/snes9x",
+   "systemd/systemd",
+   "tmux/tmux",
+   "traviscross/mtr"
+  ]
+ },
+ "bootstrap": {
+  "E9": {
+   "pair_lb": -0.0015957155380231791,
+   "cluster_lb": -0.0006021399935169632
+  }
+ },
+ "flags": {
+  "E9": {
+   "screen": false,
+   "displace": false,
+   "guards": true
+  }
+ },
+ "base_auroc": 0.6036119329388561,
+ "length_auroc": 0.5433925049309665,
+ "base_bwins": 19.0,
+ "seed_aurocs": {
+  "INC": [
+   0.7036283694937541,
+   0.702559993425378,
+   0.703094181459566
+  ],
+  "E9": [
+   0.711887738330046
+  ]
+ },
+ "dev_cases_sha256": "1ec791a05239c7ea05f4202d1ed45a1c592417e907809ffd36117378740fead2",
+ "ci_runs": [
+  {
+   "run_id": "46778247666",
+   "tag": "",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778373236",
+   "tag": "vsp_sft_r1",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778387445",
+   "tag": "vsp_sft_r1_s1",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778399803",
+   "tag": "vsp_sft_r1_s2",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778415100",
+   "tag": "vsp_sft_r2",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778427735",
+   "tag": "vsp_sft_r2_s1",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778439834",
+   "tag": "vsp_sft_r2_s2",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778452752",
+   "tag": "vsp_final_k4b",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778466304",
+   "tag": "vsp_final_k4b_s1",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46778478882",
+   "tag": "vsp_final_k4b_s2_r2",
+   "set": "m1dev",
+   "status": "registered"
+  },
+  {
+   "run_id": "46957653980",
+   "tag": "vsp_k7_t2",
+   "set": "m1dev",
+   "status": "registered",
+   "evidence": "round-7 T2 seed 0; stage-1 STOP (results/k7/stage1_T2.json); not an arm of the gate"
+  }
+ ],
+ "round6_decision_sha256": "3ff65eda7af619d71234c592afe33657c9238417ac16c1a0743be73564afe298",
+ "run_ids": {
+  "base": "46778247666",
+  "INC": [
+   "46778415100",
+   "46778427735",
+   "46778439834"
+  ],
+  "E9": [
+   "46778373236",
+   "46778387445",
+   "46778399803",
+   "46778415100",
+   "46778427735",
+   "46778439834",
+   "46778452752",
+   "46778466304",
+   "46778478882"
+  ]
+ }
+}
