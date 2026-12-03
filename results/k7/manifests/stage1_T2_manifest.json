@@ -1,0 +1,3 @@
+{"dev_cases": "results/m1_dev_cases.json",
+ "pre_registration": "acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md",
+ "seed0": {"result": "results/ci_ev_vsp_k7_t2_m1dev.json", "provenance": "results/ci_ev_vsp_k7_t2_m1dev.json.provenance.json", "adapter": "vsp_k7_t2", "run_id": "46957653980"}}

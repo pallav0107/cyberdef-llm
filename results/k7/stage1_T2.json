@@ -1,0 +1,8 @@
+{
+ "decision": "STOP",
+ "tag": "T2",
+ "seed0_auroc": 0.711887738330046,
+ "threshold": 0.73,
+ "dev_cases_sha256": "1ec791a05239c7ea05f4202d1ed45a1c592417e907809ffd36117378740fead2",
+ "run_id": "46957653980"
+}
