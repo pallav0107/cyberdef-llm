@@ -1,0 +1,45 @@
+{
+  "kind": "eval",
+  "timestamp": "2026-12-03T16:46:33+1100",
+  "git": {
+    "sha": "48ade376a43e19a2ee585b6153efaa4012810292",
+    "ref": "refs/heads/k7",
+    "dirty": false
+  },
+  "ci": {
+    "run_id": "47042910329",
+    "run_attempt": "1",
+    "workflow": "Spark \u00b7 train + test",
+    "actor": "pallav0107"
+  },
+  "runner": {
+    "lane": "spark",
+    "name": "cyberdef-spark",
+    "os": "Linux"
+  },
+  "inputs": {
+    "model": "Qwen/Qwen3.8-27B",
+    "machine": "spark",
+    "adapter": "",
+    "data": "answer-only, length-matched PrimeVul",
+    "items": "",
+    "flags": "",
+    "sets": "m1test=results/m1_test_cases.json",
+    "scorer": "selective",
+    "build": "none"
+  },
+  "constraints_sha256": null,
+  "env_drift_vs_constraints": "none",
+  "python": "Python 3.12.3",
+  "result_file": "results/ci_ev_qwen3.8-27b_m1test.json",
+  "result_sha256": "14f56bb18a3473a27b4d1010029fa6f579b52c87010b2d88ff0bd17411dfa610",
+  "result_headline": {
+    "auroc": 0.6258,
+    "accuracy": 0.5439,
+    "n": 478,
+    "model": "Qwen/Qwen3.8-27B",
+    "adapter": null,
+    "cases_file": "results/m1_test_cases.json"
+  },
+  "cases_file_sha256": "276b2c93539fad74a2e3734b6f78645cd2d76bb2251000bec0547c999585c232"
+}

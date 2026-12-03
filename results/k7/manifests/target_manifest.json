@@ -1,0 +1,56 @@
+{
+ "test_cases": "results/m1_test_cases.json",
+ "gate_decision": "results/k7/gate_decision.json",
+ "base": {
+  "result": "results/ci_ev_qwen3.8-27b_m1test.json",
+  "provenance": "results/ci_ev_qwen3.8-27b_m1test.json.provenance.json",
+  "adapter": "",
+  "run_id": "47042910329"
+ },
+ "adapters": [
+  {
+   "result": "results/ci_ev_vsp_sft_r2_m1test.json",
+   "provenance": "results/ci_ev_vsp_sft_r2_m1test.json.provenance.json",
+   "adapter": "vsp_sft_r2",
+   "run_id": "47042926410"
+  },
+  {
+   "result": "results/ci_ev_vsp_sft_r2_s1_m1test.json",
+   "provenance": "results/ci_ev_vsp_sft_r2_s1_m1test.json.provenance.json",
+   "adapter": "vsp_sft_r2_s1",
+   "run_id": "47042943384"
+  },
+  {
+   "result": "results/ci_ev_vsp_sft_r2_s2_m1test.json",
+   "provenance": "results/ci_ev_vsp_sft_r2_s2_m1test.json.provenance.json",
+   "adapter": "vsp_sft_r2_s2",
+   "run_id": "47042959320"
+  }
+ ],
+ "ci_runs": [
+  {
+   "run_id": "47042910329",
+   "tag": "",
+   "set": "m1test",
+   "status": "registered"
+  },
+  {
+   "run_id": "47042926410",
+   "tag": "vsp_sft_r2",
+   "set": "m1test",
+   "status": "registered"
+  },
+  {
+   "run_id": "47042943384",
+   "tag": "vsp_sft_r2_s1",
+   "set": "m1test",
+   "status": "registered"
+  },
+  {
+   "run_id": "47042959320",
+   "tag": "vsp_sft_r2_s2",
+   "set": "m1test",
+   "status": "registered"
+  }
+ ]
+}
