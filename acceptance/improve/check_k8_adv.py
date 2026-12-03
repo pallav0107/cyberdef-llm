@@ -246,28 +246,21 @@ def plant(doc_own, doc_foreign, ctx):
     foreign_edit("foreign_is_own", "foreign_donor", own_text)
 
     def same_repo_donor(f):
-        pr = f["cases"][0]["pair"]
-        repo = ctx["info"][pr]["repo"].lower()
-        other = next(p for p, i in ctx["info"].items() if p != pr and i["repo"].lower() == repo
-                     and i["cve"] != ctx["info"][pr]["cve"])
+        info = ctx["info"]
+        pr, other = next((p, q) for p in info for q in info if q != p and info[q]["repo"].lower() == info[p]["repo"].lower()
+                         and info[q]["cve"] != info[p]["cve"])
         for c in f["cases"]:
             if c["pair"] == pr:
-                c["desc_pair"], c["desc_repo"], c["desc_cve"] = other, ctx["info"][other]["repo"], ctx["info"][other]["cve"]
+                c["desc_pair"], c["desc_repo"], c["desc_cve"] = other, info[other]["repo"], info[other]["cve"]
                 c["description"] = next(x["description"] for x in doc_own["cases"] if x["pair"] == other)
     foreign_edit("foreign_same_repo", "foreign_repo", same_repo_donor)
 
     def same_cve_donor(f):
-        pr = f["cases"][0]["pair"]
-        cve = ctx["info"][pr]["cve"]
-        other = next((p for p, i in ctx["info"].items() if p != pr and i["cve"] == cve), None)
-        if other is None:  # no sibling pair: borrow the own CVE id in the donor metadata
-            for c in f["cases"]:
-                if c["pair"] == pr:
-                    c["desc_cve"] = cve
-            return
+        info = ctx["info"]
+        pr, other = next((p, q) for p in info for q in info if q != p and info[q]["cve"] == info[p]["cve"])
         for c in f["cases"]:
             if c["pair"] == pr:
-                c["desc_pair"], c["desc_repo"], c["desc_cve"] = other, ctx["info"][other]["repo"], cve
+                c["desc_pair"], c["desc_repo"], c["desc_cve"] = other, info[other]["repo"], info[pr]["cve"]
                 c["description"] = next(x["description"] for x in doc_own["cases"] if x["pair"] == other)
     foreign_edit("foreign_same_cve", "foreign_cve", same_cve_donor)
 
