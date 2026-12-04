@@ -1,0 +1,21 @@
+{
+ "own_cases": "results/k8/x1_adv_cases.json",
+ "foreign_cases": "results/k8/x1_adv_foreign_cases.json",
+ "pre_registration": "acceptance/improve/R8_STAGE2A_PREREG_2026-12-04.md",
+ "own": {
+  "result": "results/ci_ev_qwen3.8-27b_x1advown.json",
+  "provenance": "results/ci_ev_qwen3.8-27b_x1advown.json.provenance.json",
+  "adapter": "",
+  "run_id": "47265619044"
+ },
+ "foreign": {
+  "result": "results/ci_ev_qwen3.8-27b_x1advforeign.json",
+  "provenance": "results/ci_ev_qwen3.8-27b_x1advforeign.json.provenance.json",
+  "adapter": "",
+  "run_id": "47265624043"
+ },
+ "ci_runs": [
+  {"run_id": "47265619044", "tag": "", "set": "x1advown", "status": "registered", "evidence": "upload step failed only (not a defect, prereg section 4)"},
+  {"run_id": "47265624043", "tag": "", "set": "x1advforeign", "status": "registered", "evidence": "upload step failed only (not a defect, prereg section 4)"}
+ ]
+}
