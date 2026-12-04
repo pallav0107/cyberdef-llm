@@ -41,3 +41,11 @@ fix-commit dates were not checked against the base model's release (2026-08-05).
    pre-registration governs.
 5. The committed pre-registration's header still reads "DRAFT for audit"; the version committed in ea65f68 (after the
    audit) is the registration.
+
+## Post-hoc (descriptive, added 2026-12-04): fix-commit dates
+
+Fix-commit committer dates (cyberdef-live-m0 branch r8, results/commit_dates.json, commit b4ac412) show that 124 of the
+239 M1-test pairs have a fix commit dated before the base model's creation (2026-08-05) and 115 on or after it, so M1-test
+is not temporally fresh by fix date for about half its pairs. AUROC on the 115 later-fix pairs (computed after the read;
+not pre-registered; scripts/k7_posthoc_fixdate.py, output results/k7/posthoc_fixdate.txt): base 0.632; F2 seeds 0.708 /
+0.746 / 0.724 (all 239: 0.626; 0.706 / 0.731 / 0.720). No drop on the later-fix half. This does not change the outcome.
