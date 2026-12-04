@@ -1498,7 +1498,10 @@ def sec_gate(quick=False):
         p25, k = indep_p25(pairs, list(TAGS))
         return abs(d["paired_diff"]["p2_5"] - p25) < 1e-9 and d["paired_diff"]["n_clusters"] == k
     GWBOOT = {}
-    w = world_from(55, [78, 74, 81], [40, 45, 50], n=10, clusters=10)   # many clusters: with 3 the 2.5th percentile is the same for every seed (27 outcomes)
+    # a world with continuous-looking scores and one cluster per pair: on the ladder worlds the paired difference takes few values, so its 2.5th percentile is the same for every seed
+    rg, nb = np.random.default_rng(123), 40
+    fl = lambda x: [float(v) for v in x]   # noqa: E731
+    w = GW3((fl(rg.random(nb)), fl(rg.random(nb) * 0.9)), {t: (fl(rg.random(nb) * 0.9 + 0.1), fl(rg.random(nb))) for t in TAGS}, {t: (fl(rg.random(nb)), fl(rg.random(nb))) for t in TAGS}, n=nb, clusters=nb)
     GWBOOT["w"] = w
     run_gate(w, 0, "gate_cluster_bootstrap_matches_independent_recomputation", chk_boot)
     # determinism: same world twice -> identical decision bytes

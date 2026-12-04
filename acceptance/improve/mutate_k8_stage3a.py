@@ -126,6 +126,7 @@ def main(argv=None):
     ap.add_argument("--out", default="")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--full", action="store_true")
+    ap.add_argument("--section", default="", help="run only the mutants guarded by this checker section (e.g. gate)")
     a = ap.parse_args(argv)
     if a.list:
         print(len(MUTANTS))
@@ -135,7 +136,7 @@ def main(argv=None):
     results = []
     for i, m in enumerate(MUTANTS):
         name, rel, old, new, section = m[:5]
-        if i % gn != gi:
+        if i % gn != gi or (a.section and section != a.section):
             continue
         f = root / rel
         orig = f.read_bytes()
