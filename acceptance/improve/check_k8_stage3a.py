@@ -390,14 +390,15 @@ class World:
     def n(self, rule):
         return rule in self.neutral
 
-    def vsp_pair(self, cve, repo, tag, desc=D_OK, v=None, s=None, split=None, nvd_pub="2020-01-01", in_nvd=True, year_ok=True, urlrepo=None):
+    def vsp_pair(self, cve, repo, tag, desc=D_OK, v=None, s=None, split=None, nvd_pub="2020-01-01", in_nvd=True, year_ok=True, urlrepo=None, bare=False):
         v = v if v is not None else fn_text(tag)
         s = s if s is not None else fix_text(v, tag)
         i = self.next_idx
         self.next_idx += 2
-        self.vsp.append({"idx": i, "project": repo.split("/")[-1], "project_url": GH + (urlrepo or repo), "is_vulnerable": True, "fixed_func_idx": float(i + 1), "func_body": v,
+        purl = "" if bare else GH + (urlrepo or repo)
+        self.vsp.append({"idx": i, "project": repo.split("/")[-1], "project_url": purl, "is_vulnerable": True, "fixed_func_idx": float(i + 1), "func_body": v,
                          "cve_list": [cve], "cve_descriptions": [desc], "cwe_1003_list": ["CWE-787"]})
-        self.vsp.append({"idx": i + 1, "project": repo.split("/")[-1], "project_url": GH + (urlrepo or repo), "is_vulnerable": False, "fixed_func_idx": float("nan"), "func_body": s,
+        self.vsp.append({"idx": i + 1, "project": repo.split("/")[-1], "project_url": purl, "is_vulnerable": False, "fixed_func_idx": float("nan"), "func_body": s,
                          "cve_list": [cve], "cve_descriptions": [desc], "cwe_1003_list": []})
         if split == "chrono_test":
             self.chrono_test.append(i)
@@ -437,6 +438,10 @@ class World:
         N = self.n
         self.x1.append({"cve": "CVE-2024-1111", "repo": "apache/mynewt-nimble", "pre_code": fn_text("x1a"), "post_code": fix_text(fn_text("x1a"), "x1a")})
         self.x1.append({"cve": "CVE-2023-2222", "repo": "someorg/x1repo", "pre_code": fn_text("x1b"), "post_code": fix_text(fn_text("x1b"), "x1b")})
+        self.x1.append({"cve": "CVE-2023-2223", "repo": "torvalds/linux", "pre_code": fn_text("x1c"), "post_code": fix_text(fn_text("x1c"), "x1c")})
+        cmt = "/* " + " ".join(f"cw{i}q" for i in range(400)) + " */\n"   # a long comment: the raw token set is far from the stripped one
+        self.x1.append({"cve": "CVE-2023-2224", "repo": "cmt/orgrepo", "pre_code": cmt + fn_text("x1d"), "post_code": cmt + fix_text(fn_text("x1d"), "x1d")})
+        self.x1.append({"cve": "CVE-2023-2225", "repo": "pupnp/pupnp", "pre_code": fn_text("x1e"), "post_code": fix_text(fn_text("x1e"), "x1e")})
         self.dry.append(("pairs", {"cve": "CVE-2025-3333", "repo": "d/r", "pre_code": fn_text("dry1"), "post_code": fix_text(fn_text("dry1"), "dry1")}))
         self.dry.append(("negatives", {"cve": "CVE-2025-4444", "repo": "d/r", "code": fn_text("dry2")}))
         self.fresh = ["CVE-2024-5555"]
@@ -500,6 +505,13 @@ class World:
         a_tok = len(set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*|\d+|[^\sA-Za-z0-9_]", base_v)))
         bnd = lambda t: base_v + "\n" + "\n".join(f"int nw{i}_zq;" for i in range(a_tok + (1 if N(t) else 0)))   # noqa: E731
         plant("near_duplicate_boundary", "CVE-2022-7019", "p19/x", lambda c, r, t: self.vsp_pair(c, r, "pl19", v=bnd(t)))
+        # a function equal to a COMMENTED X1 function plus one extra line: raw Jaccard to the commented text is low, to the comment-stripped text it is high
+        plant("near_duplicate_x1_commented", "CVE-2022-7020", "p20/x", lambda c, r, t: self.vsp_pair(c, r, "pl20", v=((fn_text("x1d") + "\nint tail_extra_pl20(void) { return 0; }") if not N(t) else fn_text("pl20n"))))
+        # repository identity: a fork under another owner (same basename), a bare alias of an X1 upstream, a fork with another basename (alias table), a host / umbrella name
+        plant("x1_repo_fork_other_owner", "CVE-2022-7021", "forker/X1Repo" if not N("x1_repo_fork_other_owner") else "forker/x1repo-other", lambda c, r, t: self.rv_pair(c, r, "pl21"))
+        plant("x1_repo_bare_alias", "CVE-2022-7022", "linux-2.6" if not N("x1_repo_bare_alias") else "unrelated-tree", lambda c, r, t: self.vsp_pair(c, r, "pl22", bare=True))
+        plant("x1_repo_fork_alias", "CVE-2022-7023", "mjg59/pupnp-code" if not N("x1_repo_fork_alias") else "mjg59/other-code", lambda c, r, t: self.pv_pair(c, r, "pl23"))
+        plant("x1_repo_umbrella", "CVE-2022-7024", "altlinux" if not N("x1_repo_umbrella") else "plainbare", lambda c, r, t: self.rv_pair(c, r, "pl24"))
         plant("short_description", "CVE-2022-7016", "p16/x", lambda c, r, t: self.pv_pair(c, r, "pl16", desc=("Heap overflow in it" if not N(t) else D_OK)))
         v = fn_text("pl17")
         q12 = "if (n>m) r=11;"
@@ -597,11 +609,11 @@ def sec_build(quick=False):
         report("build_cap_per_cve_is_3", len(cap_kept) == 3, str(cap_kept))
         report("build_cap_per_repo_is_600", n_big_kept == 600, str(n_big_kept))
         d = st["drops"]
-        want = {"drop_x1_cve": 1, "drop_cve_date": 2, "drop_fresh_cve": 2, "drop_x1_repo": 1, "drop_eval_split": 3, "drop_too_long": 1, "drop_identical": 1, "drop_exact_duplicate": 1,
-                "drop_near_duplicate": 3, "drop_short_description": 1, "drop_quotes_fix": 1, "drop_identifier_leak": 1, "drop_cap_per_cve": 2, "drop_cap_per_repo": 50, "drop_no_cve_or_description": 0}
+        want = {"drop_x1_cve": 1, "drop_cve_date": 2, "drop_fresh_cve": 2, "drop_x1_repo": 1, "drop_x1_repo_canon": 4, "drop_eval_split": 3, "drop_too_long": 1, "drop_identical": 1, "drop_exact_duplicate": 1,
+                "drop_near_duplicate": 4, "drop_short_description": 1, "drop_quotes_fix": 1, "drop_identifier_leak": 1, "drop_cap_per_cve": 2, "drop_cap_per_repo": 50, "drop_no_cve_or_description": 0}
         # cve_date counts the post-cutoff pair and the unknown-year pair (CVE-2025 not in the NVD file)
         report("build_stats_drop_counts_each_rule", all(d.get(k) == v for k, v in want.items()), f"{ {k: (d.get(k), v) for k, v in want.items() if d.get(k) != v} } all={d}")
-        report("build_stats_drop_key_order", list(d) == ["drop_no_cve_or_description", "drop_x1_cve", "drop_cve_date", "drop_fresh_cve", "drop_x1_repo", "drop_eval_split", "drop_too_long", "drop_identical",
+        report("build_stats_drop_key_order", list(d) == ["drop_no_cve_or_description", "drop_x1_cve", "drop_cve_date", "drop_fresh_cve", "drop_x1_repo", "drop_x1_repo_canon", "drop_eval_split", "drop_too_long", "drop_identical",
                                                           "drop_exact_duplicate", "drop_near_duplicate", "drop_short_description", "drop_quotes_fix", "drop_identifier_leak", "drop_cap_per_cve",
                                                           "drop_cap_per_repo"], str(list(d)))
         npairs = len(doc["items"]) // 2
@@ -737,6 +749,42 @@ def sec_items(doc, w):
 
 
 # ============================================================================== pins
+def sec_real_overlap(doc):
+    """no kept item resembles an X1 / dry-run function (comment-stripped OR raw), and no kept project is an X1 repository under any alias."""
+    m0r = Path(os.environ.get("R8_M0_ROOT", str(Path.home() / "missions/cyberdef-live-m0")))
+    funcs, repos = [], set()
+    for m in range(1, 11):
+        pth = m0r / f"releases/R2026-{m:02d}/pairs.jsonl"
+        if pth.is_file():
+            for l in pth.read_text(encoding="utf-8").splitlines():
+                if l.strip():
+                    r = json.loads(l)
+                    repos.add(str(r["repo"]).lower())
+                    funcs += [r[k] for k in ("pre_code", "post_code") if isinstance(r.get(k), str)]
+    for name in ("pairs", "negatives", "uncertain"):
+        pth = m0r / "dryrun/R2026-11" / f"{name}.jsonl"
+        if pth.is_file():
+            for l in pth.read_text(encoding="utf-8").splitlines():
+                if l.strip():
+                    r = json.loads(l)
+                    funcs += [r[k] for k in ("pre_code", "post_code", "code") if isinstance(r.get(k), str)]
+    if not funcs or not repos:
+        skip("pins_real_overlap", "the X1 release rows are absent on this machine")
+        return
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from imp_build_vsp import strip_comments
+    from imp_build_vsp_k5 import max_jaccards
+    mj = max_jaccards([i["code"] for i in doc["items"]], funcs + [strip_comments(f) for f in funcs])
+    report("pins_real_items_no_kept_function_at_jaccard_0_5_of_a_comment_stripped_x1_function", len(mj) == len(doc["items"]) and float(mj.max()) < 0.5, f"max {float(mj.max()):.3f} over {len(funcs)} X1/dry functions")
+    b = load_module(BUILD_REL, "r8_build_real_overlap")
+    x1c = {b.canon(r) for r in repos}
+    bad = sorted({i["project"] for i in doc["items"] if b.canon(i["project"]) in x1c})
+    report("pins_real_items_no_kept_project_canon_is_an_x1_canon", not bad, f"{len(bad)} projects {bad[:5]}")
+    xb = {r.split("/")[-1] for r in repos}
+    bad2 = sorted({i["project"] for i in doc["items"] if i["project"].lower().split("/")[-1] in xb})
+    report("pins_real_items_no_kept_project_basename_is_an_x1_basename", not bad2, f"{len(bad2)} projects {bad2[:5]}")
+
+
 def sec_pins():
     p = ROOT / PINS3
     obj, err = K.read_json(p)
@@ -771,6 +819,7 @@ def sec_pins():
             report("pins_real_items_imp_train_dry_run_accepts_the_real_file_with_the_F2_flags", "DRYRUN_OK" in p.stdout and p.returncode == 0, f"flags={fl!r} {(p.stdout + p.stderr)[-200:]}")
         finally:
             K.rm(tmp)
+        sec_real_overlap(doc)
         report("pins_real_items_respect_the_length_and_leak_rules", all(len(i["code"]) <= 6000 for i in doc["items"]) and
                all(not indep_leak(doc["items"][k]["user"].split("\n\n", 1)[0][len("Advisory: "):], doc["items"][k]["code"], doc["items"][k + 1]["code"]) for k in range(0, len(doc["items"]), 2)), "6000 chars; identifier leak")
     else:
