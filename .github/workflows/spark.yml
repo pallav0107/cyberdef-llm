@@ -76,6 +76,8 @@ on:
           - "M1 test R2026-09..10 (round 6; only after the committed dev GO)"
           - "M1 dev R2026-01..08 (round 7; listed K7 challengers, once each)"
           - "M1 test R2026-09..10 (round 7; carrier of the committed K7 decision, read once)"
+          - "X1 advisory own (r8 stage 2a; base zero-shot)"
+          - "X1 advisory foreign (r8 stage 2a; base zero-shot)"
         default: "pre-registered sets (PrimeVul, VulSpot x2, CASTLE, J3 held-out matched + all; CoT arms add localisation)"
       scorer:
         description: "Selective = verdict probability for HF models and adapters (CoT arms switch to SC-CoT generation automatically)"
@@ -83,6 +85,7 @@ on:
         options:
           - "selective (HF model or adapter)"
           - "zero-shot (Ollama model, test only)"
+          - "advisory (r8 stage 2a; base model only)"
         default: "selective (HF model or adapter)"
       ack_oom:
         description: "Train a model flagged as too big for this machine anyway"

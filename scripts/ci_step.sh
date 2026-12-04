@@ -53,6 +53,9 @@ k7_pin() {   # sha256 pinned for a round-7 file in acceptance/improve/k7_pins.js
 k7_adapter_pin() {   # sha256 pinned for an adapter's adapter_model.safetensors in acceptance/improve/k7_pins.json ("" when absent)
   python3 -c "import json, sys; print((json.load(open('acceptance/improve/k7_pins.json')).get('adapters') or {}).get(sys.argv[1], ''))" "$1" 2>/dev/null
 }
+k8_pin() {   # sha256 pinned for a round-8 file in acceptance/improve/k8_pins.json ("" when absent)
+  python3 -c "import json, sys; print(json.load(open('acceptance/improve/k8_pins.json')).get(sys.argv[1], ''))" "$1" 2>/dev/null
+}
 k7_ci_mode() {   # 0 = CI (GITHUB_SHA and GITHUB_REPOSITORY both set and well formed), 1 = git mode (neither set), 2 = REFUSED (reason on stderr): exactly one set (no git fallback), a GITHUB_SHA that is not 40 lowercase hex, a GITHUB_REPOSITORY that is not owner/name, or a foreign CI_RAW_BASE without CYBERDEF_OFFLINE_TEST=1
   local sha=${GITHUB_SHA:-} repo=${GITHUB_REPOSITORY:-} base=${CI_RAW_BASE:-}
   [ -z "$sha" ] && [ -z "$repo" ] && return 1
@@ -362,6 +365,18 @@ test)
       MW=$(k7_pin "$cases"); MH=$(sha256sum "$cases" | cut -c1-64)
       [ -n "$MW" ] && [ "$MH" = "$MW" ] || { echo "::error::$cases sha256 ${MH:0:16} does not match acceptance/improve/k7_pins.json (${MW:0:16})"; exit 1; } ;;
     esac
+    case "$key" in x1advown|x1advforeign)   # round 8 stage 2a: base model only, advisory scorer, cases pinned in acceptance/improve/k8_pins.json, one result per set
+      [ -z "$P_adapter_tag" ] || { echo "::error::$key is scored with a blank adapter tag (the base model; got '$P_adapter_tag')"; exit 1; }
+      [ "$P_scorer" = advisory ] || { echo "::error::$key needs the advisory scorer (got '$P_scorer')"; exit 1; }
+      [ "$P_model" = Qwen/Qwen3.8-27B ] || { echo "::error::$key is scored with Qwen/Qwen3.8-27B only (got '$P_model')"; exit 1; }
+      for f in acceptance/improve/R8_STAGE2A_PREREG_2026-12-04.md acceptance/improve/k8_pins.json scripts/r8_adv_score.py scripts/imp_selective.py; do
+        k7_committed_clean "$f" || { echo "::error::$f is not committed and unmodified (git tracked and clean vs HEAD, or in CI identical to the file at GITHUB_SHA)"; exit 1; }
+      done
+      MW=$(k8_pin "$cases"); MH=$(sha256sum "$cases" | cut -c1-64)
+      [ -n "$MW" ] && [ "$MH" = "$MW" ] || { echo "::error::$cases sha256 ${MH:0:16} does not match acceptance/improve/k8_pins.json (${MW:0:16})"; exit 1; }
+      found=$(ls results/ci_ev_*_"$key"*.json 2>/dev/null | head -1 || true)
+      [ -z "$found" ] || { echo "::error::$found already exists: $key is scored once (exactly one result per set; a defect re-run needs the file moved aside by hand)"; exit 1; } ;;
+    esac
     SFX=""   # an untrained base under the CoT scorer gets its own file name (17 Nov: the selective base overwrote it)
     if [ -z "$P_adapter_tag" ] && [ "$P_scorer" = cot ]; then SFX="-cot"; fi
     OUT="results/ci_ev_${P_adapter_tag:-$P_slug}${SFX}_${key}.json"
@@ -402,6 +417,13 @@ test)
           claim_spark; spark_env; export MEM_GB=$(need_gb test); echo "needs ${MEM_GB} GB (+10 margin) for ${P_params_b:-?}B in bf16"
           wait_mem $((MEM_GB + 10)); gdock '' "${SEL[@]}"
         else "$PY" "${SEL[@]}"; fi
+      elif [ "$P_scorer" = advisory ]; then   # round 8 stage 2a: the base model on the advisory-conditioned X1 cases (scripts/r8_adv_score.py; never imp_selective.py, never an adapter)
+        case "$key" in x1advown|x1advforeign) ;; *) echo "::error::the advisory scorer is for x1advown / x1advforeign only (got $key)"; exit 1 ;; esac
+        ADV=(scripts/r8_adv_score.py --model "$P_model" --cases-file "$cases" --out "$OUT" --meta "ci test run=$GITHUB_RUN_ID sha=$GITHUB_SHA machine=$MACHINE advisory=$key")
+        if [ "$MACHINE" = spark ]; then
+          claim_spark; spark_env; export MEM_GB=$(need_gb test); echo "needs ${MEM_GB} GB (+10 margin) for ${P_params_b:-?}B in bf16"
+          wait_mem $((MEM_GB + 10)); gdock '' "${ADV[@]}"
+        else "$PY" "${ADV[@]}"; fi
       else
         "$PY" scripts/imp_zs_probe.py --model "$P_model" --tag "$P_slug" --think medium --cases-file "$cases" --set "$key" \
           --out "$OUT" --num-predict 4096 --workers 4

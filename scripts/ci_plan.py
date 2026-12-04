@@ -29,6 +29,7 @@ SET_FILES = {
     "pv": "results/lenmatched_eval_cases.json", "pv300": "results/lenmatched_eval_cases_300.json",
     "vh": "results/vs_holdout_matched_cases.json", "vn": "results/vs_nolinux_matched_cases.json",
     "castle": "results/xdata_castle_cases.json", "j3m": "results/j3_heldout_matched_cases.json", "qh": "results/q_heldout_cases.json", "j4m": "results/j4_heldout_matched_cases.json", "j3h": "results/j3_heldout_cases.json", "j3s": "results/j3s_heldout_matched_cases.json", "j4s": "results/j4s_heldout_matched_cases.json", "vspt": "results/vsp_t_cases.json", "m1": "results/m1_cases.json", "m1dev": "results/m1_dev_cases.json", "m1test": "results/m1_test_cases.json", "vspdev": "results/vsp_dev_cases.json", "vspdev2": "results/vsp_dev2_cases.json", "vspdev3": "results/vsp_dev3_cases.json", "vspprobe": "results/vsp_probe_cases.json", "loc": "results/imp_loc_cases.json", "pairs": "results/imp_vs_pairs_eval_cases.json",
+    "x1advown": "results/k8/x1_adv_cases.json", "x1advforeign": "results/k8/x1_adv_foreign_cases.json",   # round 8 stage 2a (advisory-conditioned X1, own / foreign description)
 }
 PREREG = "pre-registered sets (PrimeVul, VulSpot x2, CASTLE, J3 held-out matched + all; CoT arms add localisation)"
 VSP_DEV_SET = "VSP dev split (pilot only; never VSP-T)"
@@ -73,6 +74,13 @@ K7_DATA_OF = {"T2": K7_T2_DATA}
 # ordering, enforced in code: the pre-registration and the test-unread attestation are tracked and unmodified BEFORE any round-7 m1dev / m1test run
 K7_PREREG = "acceptance/improve/VSP_SFT_R7_PREREG_2026-12-03.md"
 K7_ATTEST = "results/k7/test_unread_attestation.json"
+# round 8 (K8) stage 2a: the untrained base model scored zero-shot on advisory-conditioned X1 (scripts/r8_adv_score.py), own and foreign description, once each
+X1_ADV_OWN_SET = "X1 advisory own (r8 stage 2a; base zero-shot)"
+X1_ADV_FOREIGN_SET = "X1 advisory foreign (r8 stage 2a; base zero-shot)"
+K8_ADV_SETS = {X1_ADV_OWN_SET: "x1advown", X1_ADV_FOREIGN_SET: "x1advforeign"}   # choice -> set key (= the result file suffix)
+K8_PREREG = "acceptance/improve/R8_STAGE2A_PREREG_2026-12-04.md"
+K8_PINS = "acceptance/improve/k8_pins.json"
+K8_VERIFIED = (K8_PREREG, K8_PINS, "scripts/r8_adv_score.py", "scripts/imp_selective.py")   # tracked and unmodified (clean_bytes) before either choice plans
 K7_CANON = {"INC": ("vsp_sft_r2", "vsp_sft_r2_s1", "vsp_sft_r2_s2"), "E9": K6_ADAPTERS, "T2": tuple(K7_FAMILY)}   # carrier -> its carrier_adapters (T1 is void)
 D3_DATAS = (VSP_D3_DATA, K5D_D3_DATA)
 VSP_PROBE_SET = "VSP linux held-out probe (base or pilot adapters only; descriptive)"
@@ -92,6 +100,8 @@ TEST_SETS = {   # choice -> set keys. PREREG is completed per arm in plan() (the
     M1_TEST_SET: ["m1test"],   # round 6: base + the gate winner's adapters, test only, after the committed GO
     M1_DEV7_SET: ["m1dev"],   # round 7: the six K7 challenger tags, train + test, once each
     M1_TEST7_SET: ["m1test"],   # round 7: base + the carrier of the committed K7 decision, test only, once
+    X1_ADV_OWN_SET: ["x1advown"],   # round 8 stage 2a: base model, advisory scorer, test only, once
+    X1_ADV_FOREIGN_SET: ["x1advforeign"],   # round 8 stage 2a: the foreign-description control, once
     M1_SET: ["m1"],   # round 5: finals and the base model only; a vsp_pilot* tag or a pilot data choice is refused (plan())
     VSP_DEV_SET: ["vspdev"],
     VSP_DEV3_SET: ["vspdev3"],   # attempt-6 confirmation fold: only d3 pilots (tag prefix vsp_pilot_k4b_d3) and the base model
@@ -311,6 +321,48 @@ def check_k7(test_set, steps, tag, data, train, model, scorer, train_flags):
         check_k7_test(steps, tag) if on_test else check_k7_dev(steps, tag, data, train_flags)
 
 
+def check_k8(test_set, steps, tag, model, scorer, data):
+    """round 8 stage 2a: the two X1 advisory choices exist only for the untrained base model (blank tag, no adapter), steps 'test only', the advisory scorer and the
+    default data choice (a CoT data choice would turn the scorer into SC-CoT); the pre-registration, the pins, the scorer and imp_selective.py must be committed and
+    unmodified (clean_bytes: git, or in CI the file at GITHUB_SHA); each case file hashes to its pin; exactly one result per set. The advisory scorer exists on no other set."""
+    on_adv = test_set in K8_ADV_SETS
+    if scorer == "advisory" and not on_adv:
+        raise SystemExit("plan: the advisory scorer is for the X1 advisory sets only (r8 stage 2a)")
+    if not on_adv:
+        return
+    key = K8_ADV_SETS[test_set]
+    if model != K6_MODEL:
+        raise SystemExit(f"plan: the X1 advisory sets are scored with {K6_MODEL} only (got '{model}')")
+    if tag:
+        raise SystemExit(f"plan: the X1 advisory sets are scored with a blank tag (the base model, no adapter; got '{tag}')")
+    if steps != "test only":
+        raise SystemExit(f"plan: the X1 advisory sets are scored with steps 'test only' (no training; got '{steps}')")
+    if scorer != "advisory":
+        raise SystemExit("plan: the X1 advisory sets need the advisory scorer (scripts/r8_adv_score.py)")
+    if data not in ("", "answer-only, length-matched PrimeVul"):
+        raise SystemExit(f"plan: the X1 advisory sets take the default data choice only (got '{data}'): a CoT data choice would change the scorer")
+    for rel in K8_VERIFIED:
+        if not tracked_clean(rel):
+            raise SystemExit(f"plan: the X1 advisory sets need {rel} tracked by git and unmodified vs HEAD (the pre-registration, the pins and the scorer come before either run)")
+    pins = tracked_json(K8_PINS)
+    if not isinstance(pins, dict):
+        raise SystemExit(f"plan: {K8_PINS} is not a valid, committed and unmodified JSON object")
+    for rel in (SET_FILES["x1advown"], SET_FILES["x1advforeign"]):
+        want = pins.get(rel)
+        if not (isinstance(want, str) and re.fullmatch(r"[0-9a-f]{64}", want)):
+            raise SystemExit(f"plan: {K8_PINS} must pin {rel} by sha256")
+        try:
+            have = hashlib.sha256(open(rel, "rb").read()).hexdigest()
+        except OSError:
+            have = ""
+        if have != want:
+            raise SystemExit(f"plan: {rel} does not hash to its pin in {K8_PINS}")
+    import glob as _glob
+    found = sorted(_glob.glob(f"results/ci_ev_*_{key}*.json"))
+    if found:
+        raise SystemExit(f"plan: {key} already has a result ({found[0]}): exactly one result per set (a defect re-run needs the file moved aside by hand)")
+
+
 def plan(env) -> dict:
     machine = env.get("MACHINE", "").strip()
     if machine not in ("gpu-box", "spark"):
@@ -325,6 +377,8 @@ def plan(env) -> dict:
     if tag.startswith(K7_T1_TAG) or env.get("DATA", "").strip() == K7_T1_DATA:   # T1 is void: refused on every set, every machine, every step
         raise SystemExit(K7_T1_VOID)
     scorer = "zeroshot" if env.get("SCORER", "").startswith("zero") else "selective"
+    if env.get("SCORER", "").startswith("advisory"):
+        scorer = "advisory"   # round 8 stage 2a (scripts/r8_adv_score.py); check_k8 allows it on the two X1 advisory sets only
     train, test = MODEL_STEPS.get(steps, (False, False))
     train, test = train and bool(model), test and bool(model)
     bank = steps == "trace bank" and machine == "spark" and bool(model)
@@ -335,6 +389,7 @@ def plan(env) -> dict:
     test_set = env.get("TEST_SET", "").strip()
     if test and test_set not in TEST_SETS:
         raise SystemExit(f"plan: unknown test set '{test_set}'")
+    check_k8(test_set, steps, tag, model, scorer, env.get("DATA", "").strip())
     warn = ""
     if train:
         auto_lane, _, spark_warn = decide(model, None)

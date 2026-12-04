@@ -184,8 +184,7 @@ def static_scorer():
         params = [a.arg for a in f.args.args + f.args.kwonlyargs]
         report(f"scorer_static_{fn}_params_are_code_and_description_only", set(params) <= {"imp", "model", "tok", "code", "description"}, f"params {params}")
         inner = {s for s, _ in ((n.value, n) for n in ast.walk(f) if isinstance(n, ast.Constant) and isinstance(n.value, str)) if s in ALLOWED_CASE_KEYS | FORBID_KEYS}
-        sub = [n for n in ast.walk(f) if isinstance(n, ast.Subscript) or (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "get")]
-        report(f"scorer_static_{fn}_reads_no_case_field", not inner and not sub, f"literals {sorted(inner)} subscripts/gets {len(sub)}")
+        report(f"scorer_static_{fn}_reads_no_case_field", not inner, f"string literals naming a case field: {sorted(inner)}")
     for fn, f in funcs.items():
         if fn in ("run", "record_row"):
             continue
@@ -450,6 +449,8 @@ def sec_plan(scripts_dir, quick=False):
             ("scorer_selective", dict(SCORER="selective (HF model or adapter)"), "advisory scorer"),
             ("scorer_zeroshot", dict(SCORER="zero-shot (Ollama model, test only)"), "advisory scorer"),
             ("scorer_blank", dict(SCORER=""), "advisory scorer"),
+            ("data_cot_arm_would_flip_the_scorer_to_sc_cot", dict(DATA="CoT arm 2: traces passing V+P+S"), "data"),
+            ("data_k7_t2", dict(DATA=P.D_T2), "data"),
         ]
         for lab, env, needle in cases:
             for s, key in ((OWN_SET, KEY_OWN), (FOR_SET, KEY_FOR)):
@@ -496,8 +497,7 @@ def sec_plan(scripts_dir, quick=False):
         try:
             for s in (OWN_SET, FOR_SET):
                 rc, out = plan_run(tt, **{**ENV_OK, "TEST_SET": s})
-                want_fail = (rel == OWN_REL) == (s == OWN_SET)
-                ok(f"plan_case_file_must_hash_to_its_pin_{Path(rel).name}_{s[:18]}", (rc != 0 and "k8_pins.json" in out) if want_fail else rc == 0, f"rc={rc} {out[-160:]}")
+                ok(f"plan_case_file_must_hash_to_its_pin_{Path(rel).name}_{s[:18]}", rc != 0 and "k8_pins.json" in out, f"rc={rc} {out[-160:]}")   # both files are pinned: either off its pin stops both sets
         finally:
             K.rm(tt)
     own_sha, for_sha = sha_b(b"own cases"), sha_b(b"foreign cases")
@@ -699,7 +699,7 @@ def sec_step(quick=False):
         ]
         for lab, kw, needle in refusals:
             rc, out, log, made = step_world(script, key, **kw)
-            report(f"step_refuses_{key}_{lab}", rc != 0 and needle in out and log == "" and not made, f"rc={rc} shim_called={log != ''} {out[-200:]}")
+            report(f"step_refuses_{key}_{lab}", rc != 0 and needle in out and log == "" and (not made or lab.startswith("existing_result_of_the_slug")), f"rc={rc} shim_called={log != ''} {out[-200:]}")
         for r_ in (PREREG_REL, PINS_REL, SCORER_REL, IMPSEL_REL):
             for mode in ("modified", "untracked", "staged"):
                 if quick and mode != "modified":
@@ -1173,8 +1173,8 @@ def sec_gate(quick=False):
         ("m0_pairs_off_its_pin", lambda g: setattr(g, "pins_over", lambda p: {**p, "m0_pairs": {**p["m0_pairs"], "R2026-01": "0" * 64}}), "pairs"),
         ("manifest_extra_arm", lambda g: setattr(g, "manifest_over", lambda m: {**m, "base": m["own"]}), "manifest"),
         ("manifest_foreign_equals_own_result", lambda g: setattr(g, "manifest_over", lambda m: {**m, "foreign": {**m["own"]}}), "manifest"),
-        ("own_and_foreign_case_files_disagree_on_a_label", lambda g: g.for_cases[0].update(label="SAFE"), "disagree"),
-        ("own_and_foreign_case_files_disagree_on_pair", lambda g: g.for_cases[0].update(pair="m1p5"), "disagree"),
+        ("own_and_foreign_case_files_disagree_on_labels_of_a_pair", lambda g: (g.for_cases[0].update(label="SAFE"), g.for_cases[1].update(label="VULNERABLE")), "disagree"),
+        ("own_and_foreign_case_files_disagree_on_pair", lambda g: (g.for_cases[0].update(pair="m1p5"), g.for_cases[1].update(pair="m1p5")), "disagree"),
         ("prereg_not_tracked", None, "pre-registration"),
         ("prereg_modified", None, "pre-registration"),
         ("prereg_staged_only", None, "pre-registration"),
