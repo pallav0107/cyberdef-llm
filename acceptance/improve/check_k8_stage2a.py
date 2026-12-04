@@ -71,7 +71,7 @@ sys.dont_write_bytecode = True
 import k6_common as K  # noqa: E402
 import check_k7_plan as P  # noqa: E402  (RawServer, dead_base, CI_REPO, CI_SHA, SHAPES)
 
-BASE = "7a4338d"   # head of k8 at the end of stage 1
+BASE = "40e5005"   # head of k8 at the end of stage 1 (7a4338d before the 2026-12-04 history rewrite that removed the M1 case files)
 MODEL = "Qwen/Qwen3.8-27B"
 OWN_SET = "X1 advisory own (r8 stage 2a; base zero-shot)"
 FOR_SET = "X1 advisory foreign (r8 stage 2a; base zero-shot)"
@@ -751,6 +751,12 @@ def sec_untouched():
                   if Path(x).name.startswith(("check_k5_", "check_k6_", "check_k7_", "k5_", "k6_", "k7_"))]
     d = subprocess.run(["git", "diff", BASE, "--name-only", "--", *UNTOUCHED], cwd=ROOT, capture_output=True, text=True)
     report("untouched_stage1_k7_and_frozen_files_byte_identical", d.returncode == 0 and not d.stdout.split(), f"differ: {d.stdout.split()[:6]} {d.stderr[:100]}")
+    # the case files are untracked since the 2026-12-04 history rewrite, so git diff cannot see them: compare bytes with the stage-1 build (old c4b426c blobs)
+    CASE_SHA = {OWN_REL: "e09af4d2afafbe9b41ef8287b0227080880d20cacd3d3c5386c3eeea3a81922d", FOR_REL: "bbbe06bedc33b2af2e76f6ba885667b81314aea25da6bfbcb81c0b5a22dc9dcb"}
+    got = {r: (hashlib.sha256((ROOT / r).read_bytes()).hexdigest() if (ROOT / r).is_file() else "missing") for r in CASE_SHA}
+    report("untouched_stage1_case_files_byte_identical_untracked", got == CASE_SHA, str({r: v[:16] for r, v in got.items()}))
+    tracked = subprocess.run(["git", "ls-files", "--", *CASE_SHA], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    report("untouched_case_files_not_tracked", not tracked, str(tracked))
     ch = subprocess.run(["git", "diff", BASE, "--name-status", "--no-renames"], cwd=ROOT, capture_output=True, text=True).stdout.splitlines()
     allowed = {"scripts/ci_plan.py", "scripts/ci_step.sh", ".github/workflows/spark.yml", "acceptance/improve/MUTATION_PROOF_k8.md"}
     bad = [l for l in ch if l.split("\t")[0] != "A" and l.split("\t", 1)[1] not in allowed]
