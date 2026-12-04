@@ -1088,7 +1088,7 @@ def sec_gate(quick=False):
     rp2 = []
     for i in range(40):
         c = i % 16
-        rp2.append(mk_pair(100 + i, repo=f"Org/C{c}" if i % 3 else f"org/c{c}", proj=f"ORG/C{c}" if i % 2 else f"org/c{c}",
+        rp2.append(mk_pair(100 + i, repo=f"Org/C{c}" if i % 3 else f"org/c{c}", proj=f"ORG/C{c}" if (i // 16) % 2 else f"org/c{c}",
                            ov=float(rng.normal(1.0, 1)), os_=float(rng.normal(0, 1)), fv=float(rng.normal(0.3, 1)), fs=float(rng.normal(0, 1)), commit=f"{i:040x}"))
     # note: the real case project may differ from the row repo only by case; strip() is applied for clustering
 
