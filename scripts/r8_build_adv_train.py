@@ -43,10 +43,37 @@ PUB_CUTOFF = "2026-08-05"
 MIN_DESC = 20
 MIN_QUOTE = 12
 SOURCES = ["vulspot", "primevul", "reposvul"]
-RULES = ["drop_no_cve_or_description", "drop_x1_cve", "drop_cve_date", "drop_fresh_cve", "drop_x1_repo", "drop_eval_split", "drop_too_long", "drop_identical",
+RULES = ["drop_no_cve_or_description", "drop_x1_cve", "drop_cve_date", "drop_fresh_cve", "drop_x1_repo", "drop_x1_repo_canon", "drop_eval_split", "drop_too_long", "drop_identical",
          "drop_exact_duplicate", "drop_near_duplicate", "drop_short_description", "drop_quotes_fix", "drop_identifier_leak", "drop_cap_per_cve", "drop_cap_per_repo"]
 NOTE = ("advisory SFT (round 8 stage 3a): VulSpot, PrimeVul train paired and ReposVul C/C++ pairs with the scrubbed dataset-carried NVD description of the pair's CVE; "
         "built by scripts/r8_build_adv_train.py; no model scored")
+# Repository identity. canon(project) is the explicit alias of the full name, else of the basename, else the lower-cased basename. A pair is dropped when its canon is the
+# canon of an X1 repository (drop_x1_repo_canon): forks and mirrors under another owner share the basename; bare dataset names (kernel subtrees, "ghostscript", ...) and forks
+# with another basename are in ALIASES. Losing a pair that is not an overlap is acceptable; a missed overlap is not.
+ALIASES = {
+    # kernel trees and subsystem trees -> linux
+    "linux-2.6": "linux", "linux-stable": "linux", "linux-fbdev": "linux", "linux-fs": "linux", "net": "linux", "net-next": "linux", "bpf": "linux", "tip": "linux",
+    "staging": "linux", "media_tree": "linux", "stoth68000/media-tree": "linux", "sound": "linux", "tty": "linux", "wireless": "linux", "kvm": "linux", "drm": "linux",
+    "netfilter": "linux", "sparc": "linux", "gregkh/linux": "linux", "torvalds/linux": "linux",
+    # bare names of one project -> its upstream basename
+    "qemu-kvm": "qemu", "ghostscript": "ghostpdl", "php": "php-src", "mindrot": "openssh-portable", "libssh-mirror": "libssh",
+    # forks and mirrors whose basename differs from the X1 upstream's
+    "mjg59/pupnp-code": "pupnp", "libav/libav": "ffmpeg", "imagemagick/imagemagick6": "imagemagick", "neomutt/neomutt": "mutt", "mysql/mysql-server": "server",
+    "sqlcipher/sqlcipher": "sqlite", "tryghost/node-sqlite3": "sqlite", "radare/radare2": "rizin", "radareorg/radare2": "rizin", "brave/muon": "electron",
+    "libressl/openbsd": "src", "libressl-portable/openbsd": "src", "openprinting/cups-filters": "cups", "openprinting/libcupsfilters": "cups",
+    "chenjiefeng2001/sumatrapdf_folked": "sumatrapdf", "sthagen/marcobambini-gravity": "gravity",
+}
+# hosts and umbrellas, not single projects: some X1 repository could live under them (AOSP carries freetype and sqlite; savannah carries lwip; infradead, altlinux and
+# pengutronix carry kernel, bootloader and packaged trees), so the whole bare name is excluded. "kde" and "lxde" hold no X1 project and stay.
+UMBRELLAS = {"android", "savannah", "infradead", "altlinux", "pengutronix"}
+
+
+def canon(project):
+    p = str(project or "").strip().lower()
+    base = p.split("/")[-1]
+    return ALIASES.get(p) or ALIASES.get(base) or base
+
+
 GH = re.compile(r"(?i)github\.com[/:]([^/\s]+)/([^/\s#?]+)")
 
 
@@ -227,6 +254,8 @@ def build(a):
     for c in vev + pev + case_functions(a.cases_dir):
         eval_hashes |= hashes(c)
     x1_dry = m0["x1_funcs"] + m0["dry_funcs"]
+    x1_canon = {canon(r) for r in m0["x1_repos"]}
+    x1_cmp = sorted(set(x1_dry) | {strip_comments(c) for c in x1_dry})   # the training side is comment-stripped: compare with the stripped X1 text too
     x1_dry_hashes = set()
     for c in x1_dry:
         x1_dry_hashes |= hashes(c)
@@ -263,6 +292,7 @@ def build(a):
     apply("drop_cve_date", lambda p: any(date_bad(c) for c in p["cves"]))
     apply("drop_fresh_cve", lambda p: any(c in m0["fresh"] for c in p["cves"]))
     apply("drop_x1_repo", lambda p: p["project"] in m0["x1_repos"])
+    apply("drop_x1_repo_canon", lambda p: canon(p["project"]) in x1_canon or p["project"].split("/")[-1] in UMBRELLAS)
     apply("drop_eval_split", lambda p: bool(p["rows"] & vidx) or bool((hashes(p["v_raw"]) | hashes(p["s_raw"])) & eval_hashes))
     for p in live:
         p["v"], p["s"] = strip_comments(p["v_raw"]), strip_comments(p["s_raw"])
@@ -278,9 +308,9 @@ def build(a):
             seen |= h
             keep.append(p)
     live = keep
-    if live and x1_dry:
-        jv = max_jaccards([p["v"] for p in live], x1_dry)
-        js = max_jaccards([p["s"] for p in live], x1_dry)
+    if live and x1_cmp:
+        jv = max_jaccards([p["v"] for p in live], x1_cmp)
+        js = max_jaccards([p["s"] for p in live], x1_cmp)
         near = {id(p) for p, x, y in zip(live, jv, js) if max(x, y) >= JACCARD_MAX}
     else:
         near = set()

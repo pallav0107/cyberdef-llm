@@ -43,6 +43,9 @@ scripts/r8_build_adv_train.py   python scripts/r8_build_adv_train.py [--m0-root 
       drop_cve_date               NVD pub (results/cves.json "pub", string) >= 2026-08-05, or not in that file and CVE-id year > 2024
       drop_fresh_cve              a CVE of results/cves_2026-12-03.json or of the R2026-11 dry run
       drop_x1_repo                owner/repo equal (case-insensitively) to a repo of the X1 release rows
+      drop_x1_repo_canon          canon(project) equals canon of an X1 repo (canon = ALIASES[full name], else ALIASES[basename], else the lower-cased basename: forks
+                                  and mirrors under another owner, bare dataset names such as linux-2.6 or ghostscript, known forks of another basename), or the
+                                  project basename is an UMBRELLA host name (android, savannah, infradead, altlinux, pengutronix)
       drop_eval_split             function hash (raw or comment-stripped normalised whitespace sha256) of either side equals a PrimeVul valid/test function, a
                                   function of a non-m1 results/*_cases.json case, or a function of a VulSpot row listed in val/test of chrono.json or
                                   project_holdout.json; or a VulSpot pair with a row listed there
@@ -50,7 +53,8 @@ scripts/r8_build_adv_train.py   python scripts/r8_build_adv_train.py [--m0-root 
       drop_identical              stripped sides identical
       drop_exact_duplicate        a normalised hash of either side equals that of a function of an earlier kept pair (source order vulspot, primevul, reposvul;
                                   then pair id) or of any X1 / R2026-11 dry-run function
-      drop_near_duplicate         token Jaccard >= 0.5 (imp_build_vsp_k5.max_jaccards) of either side to any X1 or dry-run function
+      drop_near_duplicate         token Jaccard >= 0.5 (imp_build_vsp_k5.max_jaccards) of either (comment-stripped) side to any X1 or dry-run function, raw or
+                                  comment-stripped
       drop_short_description      len(scrub(raw description)) < 20 (20 is kept)
       drop_quotes_fix             a line added by the fix (difflib on the RAW pre/post line lists), stripped, 12+ non-space characters, occurs verbatim in the
                                   raw or the scrubbed description
@@ -512,6 +516,9 @@ class World:
         plant("x1_repo_bare_alias", "CVE-2022-7022", "linux-2.6" if not N("x1_repo_bare_alias") else "unrelated-tree", lambda c, r, t: self.vsp_pair(c, r, "pl22", bare=True))
         plant("x1_repo_fork_alias", "CVE-2022-7023", "mjg59/pupnp-code" if not N("x1_repo_fork_alias") else "mjg59/other-code", lambda c, r, t: self.pv_pair(c, r, "pl23"))
         plant("x1_repo_umbrella", "CVE-2022-7024", "altlinux" if not N("x1_repo_umbrella") else "plainbare", lambda c, r, t: self.rv_pair(c, r, "pl24"))
+        # the converse: a COMMENTED training function equal to an uncommented X1 function plus one line (the training side is stripped before the comparison)
+        tcm = "/* " + " ".join(f"tw{i}q" for i in range(400)) + " */\n"
+        plant("near_duplicate_x1_training_commented", "CVE-2022-7025", "p25/x", lambda c, r, t: self.vsp_pair(c, r, "pl25", v=((tcm + fn_text("x1c") + "\nint tail_extra_pl25(void) { return 0; }") if not N(t) else fn_text("pl25n"))))
         plant("short_description", "CVE-2022-7016", "p16/x", lambda c, r, t: self.pv_pair(c, r, "pl16", desc=("Heap overflow in it" if not N(t) else D_OK)))
         v = fn_text("pl17")
         q12 = "if (n>m) r=11;"
@@ -610,7 +617,7 @@ def sec_build(quick=False):
         report("build_cap_per_repo_is_600", n_big_kept == 600, str(n_big_kept))
         d = st["drops"]
         want = {"drop_x1_cve": 1, "drop_cve_date": 2, "drop_fresh_cve": 2, "drop_x1_repo": 1, "drop_x1_repo_canon": 4, "drop_eval_split": 3, "drop_too_long": 1, "drop_identical": 1, "drop_exact_duplicate": 1,
-                "drop_near_duplicate": 4, "drop_short_description": 1, "drop_quotes_fix": 1, "drop_identifier_leak": 1, "drop_cap_per_cve": 2, "drop_cap_per_repo": 50, "drop_no_cve_or_description": 0}
+                "drop_near_duplicate": 5, "drop_short_description": 1, "drop_quotes_fix": 1, "drop_identifier_leak": 1, "drop_cap_per_cve": 2, "drop_cap_per_repo": 50, "drop_no_cve_or_description": 0}
         # cve_date counts the post-cutoff pair and the unknown-year pair (CVE-2025 not in the NVD file)
         report("build_stats_drop_counts_each_rule", all(d.get(k) == v for k, v in want.items()), f"{ {k: (d.get(k), v) for k, v in want.items() if d.get(k) != v} } all={d}")
         report("build_stats_drop_key_order", list(d) == ["drop_no_cve_or_description", "drop_x1_cve", "drop_cve_date", "drop_fresh_cve", "drop_x1_repo", "drop_x1_repo_canon", "drop_eval_split", "drop_too_long", "drop_identical",
