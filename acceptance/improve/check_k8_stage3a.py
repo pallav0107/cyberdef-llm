@@ -447,7 +447,7 @@ class World:
             {"vsp": self.vsp_pair, "pv": self.pv_pair, "rv": self.rv_pair}[kind](cve, repo, tag)
             self.keep(cve, repo)
         # boundary controls that must be KEPT
-        self.vsp_pair("CVE-2022-6001", "eta/seven", "b1", nvd_pub="2026-08-04")
+        self.vsp_pair("CVE-2022-6001", "eta/seven", "b1", nvd_pub="2026-08-04", desc="Heap overflow in the packet parser before version 2.3.4 allows crashes, see https://example.org/advisory for details.")   # the scrub changes this text
         self.keep("CVE-2022-6001", "eta/seven")
         self.rv_pair("CVE-2024-6002", "theta/eight", "b2", in_nvd=False)
         self.keep("CVE-2024-6002", "theta/eight")
@@ -496,6 +496,10 @@ class World:
         plant("near_duplicate_x1", "CVE-2022-7014", "p14/x", lambda c, r, t: self.vsp_pair(c, r, "pl14", v=(near2 if not N(t) else fn_text("pl14n"))))
         near3 = fn_text("dry1") + "\nint tail_extra_pl15(void) { return 0; }"
         plant("near_duplicate_dryrun", "CVE-2022-7015", "p15/x", lambda c, r, t: self.pv_pair(c, r, "pl15", v=(near3 if not N(t) else fn_text("pl15n"))))
+        # exactly Jaccard 0.5 to the X1 function x1b (identifier-only extras: the camel-normalised set equals the raw one): dropped; one extra more is 0.4999 and kept
+        a_tok = len(set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*|\d+|[^\sA-Za-z0-9_]", base_v)))
+        bnd = lambda t: base_v + "\n" + "\n".join(f"int nw{i}_zq;" for i in range(a_tok + (1 if N(t) else 0)))   # noqa: E731
+        plant("near_duplicate_boundary", "CVE-2022-7019", "p19/x", lambda c, r, t: self.vsp_pair(c, r, "pl19", v=bnd(t)))
         plant("short_description", "CVE-2022-7016", "p16/x", lambda c, r, t: self.pv_pair(c, r, "pl16", desc=("Heap overflow in it" if not N(t) else D_OK)))
         v = fn_text("pl17")
         q12 = "if (n>m) r=11;"
@@ -594,7 +598,7 @@ def sec_build(quick=False):
         report("build_cap_per_repo_is_600", n_big_kept == 600, str(n_big_kept))
         d = st["drops"]
         want = {"drop_x1_cve": 1, "drop_cve_date": 2, "drop_fresh_cve": 2, "drop_x1_repo": 1, "drop_eval_split": 3, "drop_too_long": 1, "drop_identical": 1, "drop_exact_duplicate": 1,
-                "drop_near_duplicate": 2, "drop_short_description": 1, "drop_quotes_fix": 1, "drop_identifier_leak": 1, "drop_cap_per_cve": 2, "drop_cap_per_repo": 50, "drop_no_cve_or_description": 0}
+                "drop_near_duplicate": 3, "drop_short_description": 1, "drop_quotes_fix": 1, "drop_identifier_leak": 1, "drop_cap_per_cve": 2, "drop_cap_per_repo": 50, "drop_no_cve_or_description": 0}
         # cve_date counts the post-cutoff pair and the unknown-year pair (CVE-2025 not in the NVD file)
         report("build_stats_drop_counts_each_rule", all(d.get(k) == v for k, v in want.items()), f"{ {k: (d.get(k), v) for k, v in want.items() if d.get(k) != v} } all={d}")
         report("build_stats_drop_key_order", list(d) == ["drop_no_cve_or_description", "drop_x1_cve", "drop_cve_date", "drop_fresh_cve", "drop_x1_repo", "drop_eval_split", "drop_too_long", "drop_identical",
@@ -1186,6 +1190,8 @@ def sec_scorer(quick=False):
     try:
         os.makedirs(t / "out/imp_adv_sft_s1")
         K.put(t / "out/imp_adv_sft_s1/adapter_config.json", "{}")
+        os.makedirs(t / "out/imp_vsp_sft_r2")
+        K.put(t / "out/imp_vsp_sft_r2/adapter_config.json", "{}")   # a REAL adapter directory that is not a stage 3a adapter: only the adapter-name rule can refuse it
         cases = S2A.sample_cases(8)
         for c in cases:
             if not c["description"]:
@@ -1193,6 +1199,7 @@ def sec_scorer(quick=False):
         cf = {"split": "fx", "seed": 8, "stats": {}, "cases": cases}
         K.put(t / "results/k8/x1_adv_cases.json", json.dumps(cf))
         K.put(t / "results/k8/x1_adv_foreign_cases.json", json.dumps(cf))
+        K.put(t / "results/other_cases.json", json.dumps(cf))   # a well-formed advisory file that is not the own / foreign X1 file: only the file-name rule can refuse it
         cwd = os.getcwd()
         os.chdir(t)
         try:
@@ -1491,7 +1498,7 @@ def sec_gate(quick=False):
         p25, k = indep_p25(pairs, list(TAGS))
         return abs(d["paired_diff"]["p2_5"] - p25) < 1e-9 and d["paired_diff"]["n_clusters"] == k
     GWBOOT = {}
-    w = world_from(55, [78, 74, 81], [40, 45, 50], n=10, clusters=3)
+    w = world_from(55, [78, 74, 81], [40, 45, 50], n=10, clusters=10)   # many clusters: with 3 the 2.5th percentile is the same for every seed (27 outcomes)
     GWBOOT["w"] = w
     run_gate(w, 0, "gate_cluster_bootstrap_matches_independent_recomputation", chk_boot)
     # determinism: same world twice -> identical decision bytes
@@ -1556,7 +1563,18 @@ def sec_gate(quick=False):
     R("entry_adapter_sha256_not_hex", man(setseed("adv_sft_s1", "own", "adapter_sha256", "abc")))
     R("entry_adapter_sha256_differs_from_provenance", man(setseed("adv_sft_s1", "own", "adapter_sha256", "f" * 64)))
     R("own_and_foreign_of_a_seed_with_different_adapters", edit=lambda w: w.prov_over.update({("adv_sft_s1", "foreign"): {"inputs": {"adapter_sha256": "e" * 64}}}))
-    R("two_seeds_share_one_adapter_sha256", edit=lambda w: [w.prov_over.update({("adv_sft_s1", k): {"inputs": {"adapter_sha256": hashlib.sha256(b"adv_sft_s0").hexdigest()}}}) for k in ("own", "foreign")])
+    def share_adapter(w):   # seed 1 claims seed 0's adapter consistently (manifest and provenance agree): only the distinctness rule can refuse it
+        sh = hashlib.sha256(b"adv_sft_s0").hexdigest()
+        for k in ("own", "foreign"):
+            w.prov_over[("adv_sft_s1", k)] = {"inputs": {"adapter_sha256": sh}}
+
+        def fn(m):
+            m = copy.deepcopy(m)
+            for k in ("own", "foreign"):
+                m["seeds"]["adv_sft_s1"][k]["adapter_sha256"] = sh
+            return m
+        w.manifest_over = fn
+    R("two_seeds_share_one_adapter_sha256", edit=share_adapter)
     R("pre_registration_missing", prereg="missing")
     R("pre_registration_modified", prereg="modified")
     R("pre_registration_staged", prereg="staged")
