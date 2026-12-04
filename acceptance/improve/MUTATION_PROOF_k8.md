@@ -256,3 +256,17 @@ mutants exercise the synthetic fixtures only.
 - **gate: an existing decision is overwritten (both write-once layers removed)** (`scripts/r8_stage3a_gate.py`: `with open(out, "x", encoding="utf-8", newline="\n") as fh:` -> `with open(out, "w", encoding="utf-8", newline="\n") as fh:`): KILLED (checker exit 1, section gate); first failure: FAIL  gate_write_once_refuses_and_changes_nothing  rc=0 r8_stage3a_gate: TUNED -> results/k8/stage3a_decision.json
 
 Result: 78 of 78 mutants killed; not killed: [].
+
+## Addendum: comment-stripped near-duplicate comparison and repository identity (builder rule drop_x1_repo_canon)
+
+Run on a detached worktree of the commit that adds the fix, `--section build`, 4 groups. The 7 new mutants are listed; every pre-existing build mutant was re-run too.
+
+- **build: Jaccard compared on raw text only** (`scripts/r8_build_adv_train.py`: `jv = max_jaccards([p["v"] for p in live], x1_cmp)` -> `jv = max_jaccards([p["v_raw"] for p in live], x1_dry)`): KILLED (checker exit 1, section build); first failure: FAIL  build_kept_set_is_exactly_the_clean_pairs  extra ['CVE-2022-7020', 'CVE-2022-7025'] missing []
+- **build: the canon repository drop is switched off** (`scripts/r8_build_adv_train.py`: `apply("drop_x1_repo_canon", lambda p: canon(p["project"]) in x1_canon or p["project"].spli` -> `apply("drop_x1_repo_canon", lambda p: False)`): KILLED (checker exit 1, section build); first failure: FAIL  build_kept_set_is_exactly_the_clean_pairs  extra ['CVE-2022-7021', 'CVE-2022-7022', 'CVE-2022-7023', 'CVE-2022-7024'] missing []
+- **build: the basename rule is removed (full owner/name only)** (`scripts/r8_build_adv_train.py`: `    return ALIASES.get(p) or ALIASES.get(base) or base` -> `    return ALIASES.get(p) or ALIASES.get(base) or p`): KILLED (checker exit 1, section build); first failure: FAIL  build_kept_set_is_exactly_the_clean_pairs  extra ['CVE-2022-7021', 'CVE-2022-7023'] missing []
+- **build: the X1 side of the repository rule is not canonicalised** (`scripts/r8_build_adv_train.py`: `x1_canon = {canon(r) for r in m0["x1_repos"]}` -> `x1_canon = set(m0["x1_repos"])`): KILLED (checker exit 1, section build); first failure: FAIL  build_kept_set_is_exactly_the_clean_pairs  extra ['CVE-2022-7021', 'CVE-2022-7022', 'CVE-2022-7023'] missing []
+- **build: the alias table is emptied** (`scripts/r8_build_adv_train.py`: `    return ALIASES.get(p) or ALIASES.get(base) or base` -> `    return base`): KILLED (checker exit 1, section build); first failure: FAIL  build_kept_set_is_exactly_the_clean_pairs  extra ['CVE-2022-7022', 'CVE-2022-7023'] missing []
+- **build: the X1 side is not comment-stripped** (`scripts/r8_build_adv_train.py`: `x1_cmp = sorted(set(x1_dry) | {strip_comments(c) for c in x1_dry})` -> `x1_cmp = sorted(set(x1_dry))`): KILLED (checker exit 1, section build); first failure: FAIL  build_kept_set_is_exactly_the_clean_pairs  extra ['CVE-2022-7020'] missing []
+- **build: the umbrella names are not excluded** (`scripts/r8_build_adv_train.py`: `UMBRELLAS = {"android", "savannah", "infradead", "altlinux", "pengutronix"}` -> `UMBRELLAS = set()`): KILLED (checker exit 1, section build); first failure: FAIL  build_kept_set_is_exactly_the_clean_pairs  extra ['CVE-2022-7024'] missing []
+
+Result: 7 of 7 new mutants killed; the whole build section: 31 of 31 mutants killed; not killed: [].
