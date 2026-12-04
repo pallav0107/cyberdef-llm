@@ -1,0 +1,69 @@
+{
+ "i_pre_cutoff_and_all_non_excluded": {
+  "pre_cutoff_non_excluded": {
+   "n_pairs": 270,
+   "auroc_own": 0.8417078189300412,
+   "auroc_foreign": 0.5739780521262002
+  },
+  "all_non_excluded": {
+   "n_pairs": 391,
+   "auroc_own": 0.8473845670815864,
+   "auroc_foreign": 0.580696751067824
+  }
+ },
+ "ii_primary_by_own_description_names_function": {
+  "named": {
+   "n_pairs": 97,
+   "auroc_own": 0.8760760973535976,
+   "auroc_foreign": 0.5975130194494633
+  },
+  "not_named": {
+   "n_pairs": 24,
+   "auroc_own": 0.8263888888888888,
+   "auroc_foreign": 0.5607638888888888
+  }
+ },
+ "iii_saturated_p_vuln": {
+  "arms": {
+   "own": {
+    "primary_set": {
+     "n_cases": 242,
+     "n_exactly_0": 0,
+     "n_exactly_1": 0,
+     "n_saturated": 0,
+     "fraction_saturated": 0.0
+    },
+    "all_cases": {
+     "n_cases": 790,
+     "n_exactly_0": 0,
+     "n_exactly_1": 0,
+     "n_saturated": 0,
+     "fraction_saturated": 0.0
+    }
+   },
+   "foreign": {
+    "primary_set": {
+     "n_cases": 242,
+     "n_exactly_0": 0,
+     "n_exactly_1": 0,
+     "n_saturated": 0,
+     "fraction_saturated": 0.0
+    },
+    "all_cases": {
+     "n_cases": 790,
+     "n_exactly_0": 0,
+     "n_exactly_1": 0,
+     "n_saturated": 0,
+     "fraction_saturated": 0.0
+    }
+   }
+  },
+  "caveat_over_5pct": false
+ },
+ "note": "descriptive only; computed once after the decision file; never changes the decision",
+ "set_sizes": {
+  "n_primary": 121,
+  "n_pre_cutoff": 270,
+  "n_all_non_excluded": 391
+ }
+}
