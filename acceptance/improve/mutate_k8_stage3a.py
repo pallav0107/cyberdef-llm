@@ -24,7 +24,7 @@ MUTANTS = [
     # ---- the shared leak rule and the dev set
     ("leak: whole identifiers instead of substrings", L, "any((t in cv) != (t in cs) for t in tokens)", 'any((t in set(re.findall(r"[a-z_][a-z0-9_]*", cv))) != (t in set(re.findall(r"[a-z_][a-z0-9_]*", cs))) for t in tokens)', "leak,devsets"),
     ("leak: case-sensitive", L, 'tokens = {t.lower() for t in LONG_TOKEN.findall(description or "")}', 'tokens = set(LONG_TOKEN.findall(description or ""))', "leak,devsets"),
-    ("leak: 12-character tokens become 13", L, "[A-Za-z_][A-Za-z0-9_]{11,}", "[A-Za-z_][A-Za-z0-9_]{12,}", "leak,devsets"),
+    ("leak: 12-character tokens become 13", L, 'LONG_TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{11,}")', 'LONG_TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{12,}")', "leak,devsets"),
     ("leak: an identifier in either member counts (not exactly one)", L, "any((t in cv) != (t in cs) for t in tokens)", "any((t in cv) or (t in cs) for t in tokens)", "leak,devsets"),
     ("devsets: leak pairs stay in the dev set", D, '        if identifier_leak(v["description"], v["code"], s["code"]):', "        if False:", "devsets"),
     ("devsets: empty descriptions stay in the dev set", D, "        if q or e:\n            continue", "        if q:\n            continue", "devsets"),
