@@ -48,6 +48,7 @@ on:
           - "VSP-SFT K4b final: K4 final + diff-site target"
           - "VSP-SFT K5d final: final items + PrimeVul external"
           - "VSP-SFT K7 T2: K2 items + pooled-rank loss"
+          - "advisory SFT (r8 stage 3a)"
         default: "answer-only, length-matched PrimeVul"
       train_flags:
         description: "Extra trainer flags, space-separated (e.g. --items-file results/x.json --epochs 3). Defaults: --n-per-class 1000 --epochs 2 --lr 1e-4 --seed 0"
@@ -78,6 +79,8 @@ on:
           - "M1 test R2026-09..10 (round 7; carrier of the committed K7 decision, read once)"
           - "X1 advisory own (r8 stage 2a; base zero-shot)"
           - "X1 advisory foreign (r8 stage 2a; base zero-shot)"
+          - "X1 advisory own dev (r8 stage 3a)"
+          - "X1 advisory foreign dev (r8 stage 3a)"
         default: "pre-registered sets (PrimeVul, VulSpot x2, CASTLE, J3 held-out matched + all; CoT arms add localisation)"
       scorer:
         description: "Selective = verdict probability for HF models and adapters (CoT arms switch to SC-CoT generation automatically)"
@@ -86,6 +89,7 @@ on:
           - "selective (HF model or adapter)"
           - "zero-shot (Ollama model, test only)"
           - "advisory (r8 stage 2a; base model only)"
+          - "advisory (r8 stage 3a; tuned adapter)"
         default: "selective (HF model or adapter)"
       ack_oom:
         description: "Train a model flagged as too big for this machine anyway"

@@ -11,9 +11,9 @@ or count files (they SKIP, and say so, when the real file is absent).
 
 Contract (the spec the build must meet):
 
-scripts/r8_leak.py      identifier_leak(description, code_v, code_s) -> bool. Tokens of the description matching [A-Za-z_][A-Za-z0-9_]{11,} (12+ chars,
-    case-sensitive); the code of a member "contains" a token when the token is one of the identifiers ([A-Za-z_][A-Za-z0-9_]*) of that member's code (whole
-    identifiers, never a substring of a longer one). True iff some token occurs in exactly one member's code.
+scripts/r8_leak.py      identifier_leak(description, code_v, code_s) -> bool. Tokens of the description matching [A-Za-z_][A-Za-z0-9_]{11,} (12+ chars); a token "occurs in"
+    a member's code when it is a substring of that code; both sides compared in lower case (calibrated: the 121 stage 2a primary pairs give the audit's 10, whole-identifier
+    or case-sensitive matching gives 9). True iff some token occurs in exactly one member's code.
 
 scripts/r8_dev_sets.py  dev_pairs(cases) -> (pairs, counts). cases = the cases of the pinned OWN X1 case file. pairs (ascending pair number m1pN): dicts with
     pair, n, project, cluster (project lower-cased), v, s (the two case dicts); the pairs whose own flags desc_quotes_fix and desc_empty are false (the
@@ -218,9 +218,8 @@ def sec_files():
 
 # ============================================================================== leak
 def indep_leak(desc, cv, cs):
-    toks = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{11,}", desc))
-    iv, is_ = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", cv)), set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", cs))
-    return any((t in iv) != (t in is_) for t in toks)
+    toks = {t.lower() for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]{11,}", desc)}
+    return any((t in cv.lower()) != (t in cs.lower()) for t in toks)
 
 
 def sec_leak():
@@ -244,8 +243,9 @@ def sec_leak():
         ("token_in_neither", f"The {T12} call.", "int f(void){ return 1; }", "int f(void){ return 2; }", False),
         ("boundary_12_chars_leaks", f"The {t12} call.", "int f(void){ return 1; }", f"int f(void){{ return {t12}(1); }}", True),
         ("boundary_11_chars_does_not", f"The {t12[:11]} call.", "int f(void){ return 1; }", f"int f(void){{ return {t12[:11]}(1); }}", False),
-        ("whole_identifier_not_substring", f"The {t12} call.", "int f(void){ return 1; }", f"int f(void){{ return my_{t12}_x(1); }}", False),
-        ("case_sensitive", f"The {t12.upper()} call.", "int f(void){ return 1; }", f"int f(void){{ return {t12}(1); }}", False),
+        ("substring_of_a_longer_identifier_counts", f"The {t12} call.", "int f(void){ return 1; }", f"int f(void){{ return my_{t12}_x(1); }}", True),
+        ("case_insensitive_same_identifier", f"The {t12.upper()} call.", "int f(void){ return 1; }", f"int f(void){{ return {t12}(1); }}", True),
+        ("case_insensitive_present_in_both", f"The {t12.upper()} call.", f"int f(void){{ return {t12}(2); }}", f"int f(void){{ return {t12.title()}(1); }}", False),
         ("leading_underscore_token", "The _abcdefghijk call.", "int f(void){ return 1; }", "int f(void){ return _abcdefghijk(1); }", True),
         ("digits_in_token", "The abcdefgh1234 call.", "int f(void){ return 1; }", "int f(void){ return abcdefgh1234(1); }", True),
         ("one_leak_among_clean_tokens", f"The {T12} and abcdefghijklm calls.", f"int f(void){{ return abcdefghijklm(1); }}", f"int f(void){{ return abcdefghijklm(1) + {T12}(2); }}", True),
@@ -319,15 +319,15 @@ def sec_devsets():
     try:
         rc, out = run_py(t / DEV_REL, ["--list"], t)
         d = json.loads(out) if rc == 0 else {}
-        want = {"n_pairs_total": 12, "n_flagged_quotes": 2, "n_flagged_empty": 1, "n_flagged_any": 3, "n_all_non_excluded": 9, "n_identifier_leak": 3, "n_dev": 6}
+        want = {"n_pairs_total": 12, "n_flagged_quotes": 2, "n_flagged_empty": 1, "n_flagged_any": 3, "n_all_non_excluded": 9, "n_identifier_leak": 2, "n_dev": 7}
         report("devsets_counts", rc == 0 and all(d.get(k) == v for k, v in want.items()), f"rc={rc} {out[-300:]}")
         ids = [p["pair"] for p in d.get("pairs", [])]
-        report("devsets_pairs_are_the_non_flagged_non_leak_ones", ids == [f"m1p{n}" for n in (0, 1, 2, 9, 10, 11)], str(ids))
+        report("devsets_pairs_are_the_non_flagged_non_leak_ones", ids == [f"m1p{n}" for n in (0, 1, 2, 7, 9, 10, 11)], str(ids))
         rc2, out2 = run_py(t / DEV_REL, [], t)
-        report("devsets_plain_run_prints_counts_only", rc2 == 0 and "pairs" not in json.loads(out2) and json.loads(out2).get("n_dev") == 6, out2[-200:])
+        report("devsets_plain_run_prints_counts_only", rc2 == 0 and "pairs" not in json.loads(out2) and json.loads(out2).get("n_dev") == 7, out2[-200:])
         m = load_module(DEV_REL, "r8_dev_chk")
         pairs, counts = m.dev_pairs(cases)
-        report("devsets_api_dev_pairs", [p["pair"] for p in pairs] == ids and counts["n_dev"] == 6 and pairs[0]["cluster"] == "org0/proj" and pairs[0]["v"]["label"] == "VULNERABLE", str(counts))
+        report("devsets_api_dev_pairs", [p["pair"] for p in pairs] == ids and counts["n_dev"] == 7 and pairs[0]["cluster"] == "org0/proj" and pairs[0]["v"]["label"] == "VULNERABLE", str(counts))
     finally:
         K.rm(t)
     t = dev_tree(cases, pin=False)
@@ -713,10 +713,17 @@ def sec_items(doc, w):
     tmp = K.tmpdir("k8items_")
     try:
         K.put(tmp / "items.json", json.dumps(doc))
+        # the synthetic pairs all have a longer S (one inserted line), so the length-balanced sampler has no V-longer stratum: the dry run gets the pairs plus length-swapped twins
+        twins = []
+        for k in range(0, len(items), 2):
+            v_, s_ = items[k], items[k + 1]
+            twins.append({**v_, "id": v_["id"] + "x", "pair": v_["pair"] + "x", "code": s_["code"], "code_chars": s_["code_chars"], "toks": s_["toks"]})
+            twins.append({**s_, "id": s_["id"] + "x", "pair": s_["pair"] + "x", "code": v_["code"], "code_chars": v_["code_chars"], "toks": v_["toks"]})
+        K.put(tmp / "items_dry.json", json.dumps({"items": items + twins}))
         flags = subprocess.run([PY, "-c", "import sys; sys.path.insert(0,'scripts'); import ci_plan as c; print(c.DATA[%r][1])" % DATA3], cwd=ROOT, capture_output=True, text=True).stdout.strip()
         stub = tmp / "stub.py"
         K.put(stub, STUB)
-        p = subprocess.run([PY, str(stub), str(tmp / "items.json"), "dry", flags or "--pair-batches --pair-loss 1 --pair-sampler balanced"], cwd=ROOT, capture_output=True, text=True, timeout=600)
+        p = subprocess.run([PY, str(stub), str(tmp / "items_dry.json"), "dry", flags or "--pair-batches --pair-loss 1 --pair-sampler balanced"], cwd=ROOT, capture_output=True, text=True, timeout=600)
         report("items_imp_train_dry_run_accepts_the_file_with_the_stage_3a_flags", "DRYRUN_OK" in p.stdout and p.returncode == 0, f"flags={flags!r} {(p.stdout + p.stderr)[-300:]}")
         p = subprocess.run([PY, str(stub), str(tmp / "items.json"), "examples"], cwd=ROOT, capture_output=True, text=True, timeout=600)
         n = len(items)
@@ -752,6 +759,14 @@ def sec_pins():
             if pth.is_file():
                 x1c |= {json.loads(l)["cve"] for l in pth.read_text(encoding="utf-8").splitlines() if l.strip()}
         report("pins_real_items_hold_no_x1_cve_and_no_cve_after_2024_or_published_after_cutoff", x1c and not ({i["cve"] for i in doc["items"]} & x1c), f"{len(x1c)} X1 cves")
+        tmp = K.tmpdir("k8realitems_")
+        try:
+            K.put(tmp / "stub.py", STUB)
+            fl = subprocess.run([PY, "-c", "import sys; sys.path.insert(0,'scripts'); import ci_plan as c; print(c.DATA[%r][1])" % DATA3], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+            p = subprocess.run([PY, str(tmp / "stub.py"), str(ROOT / ITEMS_REL), "dry", fl], cwd=ROOT, capture_output=True, text=True, timeout=900)
+            report("pins_real_items_imp_train_dry_run_accepts_the_real_file_with_the_F2_flags", "DRYRUN_OK" in p.stdout and p.returncode == 0, f"flags={fl!r} {(p.stdout + p.stderr)[-200:]}")
+        finally:
+            K.rm(tmp)
         report("pins_real_items_respect_the_length_and_leak_rules", all(len(i["code"]) <= 6000 for i in doc["items"]) and
                all(not indep_leak(doc["items"][k]["user"].split("\n\n", 1)[0][len("Advisory: "):], doc["items"][k]["code"], doc["items"][k + 1]["code"]) for k in range(0, len(doc["items"]), 2)), "6000 chars; identifier leak")
     else:
@@ -1337,7 +1352,7 @@ class GW3:
                                    "scorer": "advisory"}, "result_file": rpath, "result_sha256": K.sha256_file(t / rpath), "cases_file_sha256": pins[rel]}
                 for k, v in self.prov_over.get((tag, which), {}).items():
                     if k in ("inputs", "git", "ci") and isinstance(v, dict):
-                        prov[k] = {**prov[k], **v}
+                        prov[k] = {kk: vv for kk, vv in {**prov[k], **v}.items() if vv is not None}   # a None value removes the key
                     elif v is None:
                         prov.pop(k, None)
                     else:
@@ -1557,9 +1572,6 @@ def sec_gate(quick=False):
                      ("cases_sha_not_the_pin", {"cases_file_sha256": "0" * 64}), ("result_sha_wrong", {"result_sha256": "1" * 64}), ("run_id_differs", {"ci": {"run_id": "99999"}})):
         def mk(fix=fix):
             def e(w):
-                if "git" in fix and fix["git"].get("dirty") is None:
-                    w.prov_over[("adv_sft_s1", "own")] = {"git": {"sha": "a" * 40, "ref": "refs/heads/k8"}}
-                    return
                 w.prov_over[("adv_sft_s1", "own")] = fix
             return e
         R(f"provenance_{lab}", edit=mk())

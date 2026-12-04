@@ -569,10 +569,10 @@ def sec_plan(scripts_dir, quick=False):
         d_new = json.loads(subprocess.run([sys.executable, "-c", P.DUMP], cwd=plan_tree_cwd(scripts_dir), capture_output=True, text=True).stdout or "{}")
         d_old = json.loads(subprocess.run([sys.executable, "-c", P.DUMP], cwd=base_src, capture_output=True, text=True).stdout or "{}")
         ts_old, ts_new = d_old.get("TEST_SETS", {}), d_new.get("TEST_SETS", {})
-        ok("plan_test_sets_additive", bool(ts_old) and all(ts_new.get(k) == v for k, v in ts_old.items()) and set(ts_new) - set(ts_old) == {OWN_SET, FOR_SET}, f"added {sorted(set(ts_new) - set(ts_old))}")
+        ok("plan_test_sets_additive", bool(ts_old) and all(ts_new.get(k) == v for k, v in ts_old.items()) and set(ts_new) - set(ts_old) == {OWN_SET, FOR_SET} | S3A_SETS, f"added {sorted(set(ts_new) - set(ts_old))}")
         sf_old, sf_new = d_old.get("SET_FILES", {}), d_new.get("SET_FILES", {})
-        ok("plan_set_files_additive", bool(sf_old) and all(sf_new.get(k) == v for k, v in sf_old.items()) and sf_new.get(KEY_OWN) == OWN_REL and sf_new.get(KEY_FOR) == FOR_REL and len(sf_new) == len(sf_old) + 2)
-        ok("plan_data_choices_unchanged", d_old.get("DATA") == d_new.get("DATA") and d_old.get("PAIR_BAL") == d_new.get("PAIR_BAL"))
+        ok("plan_set_files_additive", bool(sf_old) and all(sf_new.get(k) == v for k, v in sf_old.items()) and sf_new.get(KEY_OWN) == OWN_REL and sf_new.get(KEY_FOR) == FOR_REL and len(sf_new) == len(sf_old) + 2 + len(S3A_KEYS) and all(sf_new.get(k) in (OWN_REL, FOR_REL) for k in S3A_KEYS))   # r8 stage 3a adds two more keys on the same two files
+        ok("plan_data_choices_unchanged", d_old.get("DATA") == {k: v for k, v in (d_new.get("DATA") or {}).items() if k != S3A_DATA} and d_old.get("PAIR_BAL") == d_new.get("PAIR_BAL"))
         if not quick:
             tn, to = plan_tree(scripts_dir), plan_tree(base_src / "scripts")
             diffs = []
@@ -721,6 +721,13 @@ def sec_step(quick=False):
 
 
 # ============================================================================== workflow
+# round 8 stage 3a is additive on the same plan / workflow: its two dev sets, two set keys, one data choice and one scorer text are allowed here (acceptance/improve/check_k8_stage3a.py owns them)
+S3A_SETS = {"X1 advisory own dev (r8 stage 3a)", "X1 advisory foreign dev (r8 stage 3a)"}
+S3A_KEYS = ("r8a3own", "r8a3foreign")
+S3A_DATA = "advisory SFT (r8 stage 3a)"
+S3A_SCORER = "advisory (r8 stage 3a; tuned adapter)"
+
+
 def sec_workflow():
     import yaml
     new = yaml.safe_load((ROOT / ".github/workflows/spark.yml").read_text(encoding="utf-8"))
@@ -730,8 +737,10 @@ def sec_workflow():
     report("workflow_offers_both_test_sets", {OWN_SET, FOR_SET} <= set(wi_new["test_set"]["options"]), str(wi_new["test_set"]["options"][-3:]))
     report("workflow_offers_the_advisory_scorer", ADV_SCORER in wi_new["scorer"]["options"], str(wi_new["scorer"]["options"]))
     rest = {k: dict(v) for k, v in wi_new.items()}
-    rest["test_set"]["options"] = [o for o in rest["test_set"]["options"] if o not in (OWN_SET, FOR_SET)]
-    rest["scorer"]["options"] = [o for o in rest["scorer"]["options"] if o != ADV_SCORER]
+    rest["test_set"]["options"] = [o for o in rest["test_set"]["options"] if o not in ({OWN_SET, FOR_SET} | S3A_SETS)]
+    rest["scorer"]["options"] = [o for o in rest["scorer"]["options"] if o not in (ADV_SCORER, S3A_SCORER)]
+    if "data" in rest:
+        rest["data"]["options"] = [o for o in rest["data"]["options"] if o != S3A_DATA]   # r8 stage 3a adds its own data choice
     report("workflow_everything_else_unchanged", rest == wi_old and {k: v for k, v in new.items() if k != key} == {k: v for k, v in old.items() if k != key}, "defaults, options, env and steps equal the stage-1 file")
     report("workflow_defaults_unchanged", wi_new["test_set"]["default"] == wi_old["test_set"]["default"] and wi_new["scorer"]["default"] == wi_old["scorer"]["default"])
     # the scorer option text maps to the planned scorer

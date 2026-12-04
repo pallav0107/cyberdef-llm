@@ -56,6 +56,15 @@ k7_adapter_pin() {   # sha256 pinned for an adapter's adapter_model.safetensors 
 k8_pin() {   # sha256 pinned for a round-8 file in acceptance/improve/k8_pins.json ("" when absent)
   python3 -c "import json, sys; print(json.load(open('acceptance/improve/k8_pins.json')).get(sys.argv[1], ''))" "$1" 2>/dev/null
 }
+k8a_pin() {   # sha256 pinned for a round-8 stage 3a file in acceptance/improve/k8_pins_3a.json ("" when absent)
+  python3 -c "import json, sys; print(json.load(open('acceptance/improve/k8_pins_3a.json')).get(sys.argv[1], ''))" "$1" 2>/dev/null
+}
+k8a_verified() {   # round 8 stage 3a: the pre-registration, the pins, both advisory scorers and imp_selective.py are committed and unmodified (see k7_committed_clean)
+  local f
+  for f in acceptance/improve/R8_STAGE3A_PREREG_2026-12-05.md acceptance/improve/k8_pins_3a.json scripts/r8_adv_score_3a.py scripts/r8_adv_score.py scripts/imp_selective.py; do
+    k7_committed_clean "$f" || { echo "::error::$f is not committed and unmodified (git tracked and clean vs HEAD, or in CI identical to the file at GITHUB_SHA): stage 3a refused"; return 1; }
+  done
+}
 k7_ci_mode() {   # 0 = CI (GITHUB_SHA and GITHUB_REPOSITORY both set and well formed), 1 = git mode (neither set), 2 = REFUSED (reason on stderr): exactly one set (no git fallback), a GITHUB_SHA that is not 40 lowercase hex, a GITHUB_REPOSITORY that is not owner/name, or a foreign CI_RAW_BASE without CYBERDEF_OFFLINE_TEST=1
   local sha=${GITHUB_SHA:-} repo=${GITHUB_REPOSITORY:-} base=${CI_RAW_BASE:-}
   [ -z "$sha" ] && [ -z "$repo" ] && return 1
@@ -186,6 +195,20 @@ dataset)
     echo "Training data: PrimeVul train, answer-only, $npc per class, seed $seed: the same deterministic sampler on both machines."
     echo "**Training data** PrimeVul train, answer-only, $npc per class, seed $seed" >> "$SUMMARY"; exit 0
   fi
+  case "$P_items_file" in results/k8/adv_train_items.json)   # round 8 stage 3a: untracked (benchmark code), sha256 pinned in acceptance/improve/k8_pins_3a.json
+    k8a_verified || exit 1
+    [ -s "$P_items_file" ] || { echo "::error::$P_items_file is missing on $MACHINE"; exit 1; }
+    HAVE=$(sha256sum "$P_items_file" | cut -c1-64); WANT=$(k8a_pin "$P_items_file")
+    [ -n "$WANT" ] && [ "$HAVE" = "$WANT" ] || { echo "::error::$P_items_file sha256 ${HAVE:0:16} does not match acceptance/improve/k8_pins_3a.json (${WANT:0:16})"; exit 1; }
+    read -r N NV NS < <(python3 -c "
+import json, sys; it = json.load(open(sys.argv[1]))['items']
+print(len(it), sum(i.get('label') == 'VULNERABLE' for i in it), sum(i.get('label') == 'SAFE' for i in it))" "$P_items_file" 2>/dev/null || echo "? ? ?")
+    printf 'BANK_BUILD=%q
+' "adv_sft items=${HAVE:0:12}" >> "$PLAN"
+    echo "Training data: $P_items_file  n=$N (VULNERABLE $NV, SAFE $NS)  sha256 ${HAVE:0:16} (pinned in k8_pins_3a.json)"
+    echo "**Training data** \`$P_items_file\` · n=$N (VULNERABLE $NV, SAFE $NS) · sha256 \`${HAVE:0:16}\` (pinned in k8_pins_3a.json)" >> "$SUMMARY"
+    exit 0 ;;
+  esac
   case "$P_items_file" in results/vsp_*)   # VSP_SFT_R1_PREREG: built and gated on the box (check_vsp_items.py); sha256 pinned in the manifest
     [ -s "$P_items_file" ] || { echo "::error::$P_items_file is missing on $MACHINE"; exit 1; }
     read -r N NV NS < <(python3 -c "
@@ -377,6 +400,16 @@ test)
       found=$(ls results/ci_ev_*_"$key"*.json 2>/dev/null | head -1 || true)
       [ -z "$found" ] || { echo "::error::$found already exists: $key is scored once (exactly one result per set; a defect re-run needs the file moved aside by hand)"; exit 1; } ;;
     esac
+    case "$key" in r8a3own|r8a3foreign)   # round 8 stage 3a: an adv_sft_s0/1/2 adapter, advisory scorer, cases pinned in acceptance/improve/k8_pins_3a.json, one result per (tag, set)
+      case "$P_adapter_tag" in adv_sft_s0|adv_sft_s1|adv_sft_s2) ;; *) echo "::error::$key is scored with an adv_sft_s0 / s1 / s2 adapter tag (got '$P_adapter_tag')"; exit 1 ;; esac
+      [ "$P_scorer" = advisory ] || { echo "::error::$key needs the advisory scorer (got '$P_scorer')"; exit 1; }
+      [ "$P_model" = Qwen/Qwen3.8-27B ] || { echo "::error::$key is scored with Qwen/Qwen3.8-27B only (got '$P_model')"; exit 1; }
+      k8a_verified || exit 1
+      MW=$(k8a_pin "$cases"); MH=$(sha256sum "$cases" | cut -c1-64)
+      [ -n "$MW" ] && [ "$MH" = "$MW" ] || { echo "::error::$cases sha256 ${MH:0:16} does not match acceptance/improve/k8_pins_3a.json (${MW:0:16})"; exit 1; }
+      found=$(ls results/ci_ev_"$P_adapter_tag"_"$key"*.json 2>/dev/null | head -1 || true)
+      [ -z "$found" ] || { echo "::error::$found already exists: $key is scored once per tag (exactly one result per (tag, set); a defect re-run needs the file moved aside by hand)"; exit 1; } ;;
+    esac
     SFX=""   # an untrained base under the CoT scorer gets its own file name (17 Nov: the selective base overwrote it)
     if [ -z "$P_adapter_tag" ] && [ "$P_scorer" = cot ]; then SFX="-cot"; fi
     OUT="results/ci_ev_${P_adapter_tag:-$P_slug}${SFX}_${key}.json"
@@ -417,6 +450,12 @@ test)
           claim_spark; spark_env; export MEM_GB=$(need_gb test); echo "needs ${MEM_GB} GB (+10 margin) for ${P_params_b:-?}B in bf16"
           wait_mem $((MEM_GB + 10)); gdock '' "${SEL[@]}"
         else "$PY" "${SEL[@]}"; fi
+      elif [ "$P_scorer" = advisory ] && { [ "$key" = r8a3own ] || [ "$key" = r8a3foreign ]; }; then   # round 8 stage 3a: the adapter on the advisory-conditioned X1 cases (scripts/r8_adv_score_3a.py)
+        ADV3=(scripts/r8_adv_score_3a.py --model "$P_model" --adapter "out/imp_$P_adapter_tag" --cases-file "$cases" --out "$OUT" --meta "ci test run=$GITHUB_RUN_ID sha=$GITHUB_SHA machine=$MACHINE advisory=$key")
+        if [ "$MACHINE" = spark ]; then
+          claim_spark; spark_env; export MEM_GB=$(need_gb test); echo "needs ${MEM_GB} GB (+10 margin) for ${P_params_b:-?}B in bf16"
+          wait_mem $((MEM_GB + 10)); gdock '' "${ADV3[@]}"
+        else "$PY" "${ADV3[@]}"; fi
       elif [ "$P_scorer" = advisory ]; then   # round 8 stage 2a: the base model on the advisory-conditioned X1 cases (scripts/r8_adv_score.py; never imp_selective.py, never an adapter)
         case "$key" in x1advown|x1advforeign) ;; *) echo "::error::the advisory scorer is for x1advown / x1advforeign only (got $key)"; exit 1 ;; esac
         ADV=(scripts/r8_adv_score.py --model "$P_model" --cases-file "$cases" --out "$OUT" --meta "ci test run=$GITHUB_RUN_ID sha=$GITHUB_SHA machine=$MACHINE advisory=$key")
