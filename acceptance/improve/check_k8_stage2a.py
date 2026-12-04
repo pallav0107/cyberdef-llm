@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import copy
 import glob
 import hashlib
 import importlib.util
@@ -788,6 +789,7 @@ class GW:
     """a gate world: pairs spec -> a temp repo (script, pins, committed prereg, case files, results) + an m0 root; `write()` then `run()`; tests edit the in-memory objects first."""
 
     def __init__(self, pairs, gap_before=(1,)):
+        pairs = copy.deepcopy(pairs)   # a test that edits a pair (repo_mismatch) must not leak into the fixtures the next tests share
         self.pairs = pairs
         t = K.tmpdir("k8gate_")
         self.t, self.m0 = t, t.parent / (t.name + "_m0")
@@ -1084,8 +1086,9 @@ def sec_gate(quick=False):
               and d["descriptive"]["gap_bootstrap"]["pair"]["resamples"] == 10000 and d["descriptive"]["gap_bootstrap"]["cluster"]["resamples"] == 10000)
     rng = np.random.default_rng(123)
     rp2 = []
-    for i in range(24):
-        rp2.append(mk_pair(100 + i, repo=["Org/A", "org/a", "Org/B", "org/c", "org/d", "ORG/E"][i % 6], proj=["Org/A", "ORG/A", "Org/B", "org/c", "org/d", "ORG/E"][i % 6],
+    for i in range(40):
+        c = i % 16
+        rp2.append(mk_pair(100 + i, repo=f"Org/C{c}" if i % 3 else f"org/c{c}", proj=f"ORG/C{c}" if i % 2 else f"org/c{c}",
                            ov=float(rng.normal(1.0, 1)), os_=float(rng.normal(0, 1)), fv=float(rng.normal(0.3, 1)), fs=float(rng.normal(0, 1)), commit=f"{i:040x}"))
     # note: the real case project may differ from the row repo only by case; strip() is applied for clustering
 
@@ -1114,7 +1117,7 @@ def sec_gate(quick=False):
             return ((W @ m) * W).sum(axis=1) / W.sum(axis=1) ** 2
         gc = waucs(ov, os_) - waucs(fv, fs)
         b = d["descriptive"]["gap_bootstrap"]
-        return close(b["pair"]["p2_5"], float(np.percentile(gp, 2.5)), 1e-9) and close(b["cluster"]["p2_5"], float(np.percentile(gc, 2.5)), 1e-9) and ids and k == 5
+        return close(b["pair"]["p2_5"], float(np.percentile(gp, 2.5)), 1e-9) and close(b["cluster"]["p2_5"], float(np.percentile(gc, 2.5)), 1e-9) and ids and k == 16
     gg = GW(rp2)
     try:
         rc, out = gg.run()
@@ -1210,7 +1213,7 @@ def sec_gate(quick=False):
         rc2, out2 = gw.run()
         report("gate_refuses_an_existing_output_and_leaves_it_untouched", rc2 == 2 and "write-once" in out2 and (gw.t / DECISION_REL).read_bytes() == first, f"rc={rc2} {out2[-160:]}")
         rc3, out3 = gw.run("--out", "elsewhere.json")
-        report("gate_refuses_an_out_path_other_than_the_canonical_one", rc3 == 2 and DECISION_REL.split("/")[-1] in out3 and not (gw.t / "elsewhere.json").exists(), f"rc={rc3} {out3[-160:]}")
+        report("gate_refuses_an_out_path_other_than_the_canonical_one_when_a_decision_exists", rc3 == 2 and not (gw.t / "elsewhere.json").exists(), f"rc={rc3} {out3[-160:]}")
         rc4, out4 = gw.run("--out", DECISION_REL)
         report("gate_explicit_canonical_out_is_still_write_once", rc4 == 2, out4[-120:])
         d = json.loads(first)
@@ -1227,6 +1230,14 @@ def sec_gate(quick=False):
         report("gate_refuses_a_pre_existing_decision_file", rc == 2 and "write-once" in out, out[-160:])
     finally:
         gw.close()
+    # a fresh world: --out elsewhere is refused and NOTHING is written (not even the canonical file)
+    for lab, outp in (("relative", "elsewhere.json"), ("another_results_file", "results/k8/other_decision.json"), ("parent_escape", "../escape.json")):
+        gw = GW(pw)
+        try:
+            rc, out = gw.run("--out", outp)
+            report(f"gate_fresh_world_refuses_out_{lab}_and_writes_nothing", rc == 2 and DECISION_REL.split("/")[-1] in out and gw.decision() is None and not (gw.t / outp).exists(), f"rc={rc} {out[-160:]}")
+        finally:
+            gw.close()
     # determinism
     outs = []
     for _ in range(2):
