@@ -1,0 +1,77 @@
+{
+ "prereg_commit": "5e7b412",
+ "dispatched_utc": "2026-12-04T10:06:12Z",
+ "runs": [
+  {
+   "run_id": "47312736774",
+   "tag": "adv_sft_s0",
+   "set": "r8a3own",
+   "steps": "train + test",
+   "train_flags": "--seed 0",
+   "outcome": "completed; upload step failed only (result+provenance+adapter present on Spark, unread); train 16h13m, test 34m"
+  },
+  {
+   "run_id": "47312750223",
+   "tag": "adv_sft_s1",
+   "set": "r8a3own",
+   "steps": "train + test",
+   "train_flags": "--seed 1",
+   "outcome": "completed (status read 2026-12-05T22:18Z); upload step failed only; result+provenance+adapter present on Spark (names/sizes only, unread)"
+  },
+  {
+   "run_id": "47312763968",
+   "tag": "adv_sft_s2",
+   "set": "r8a3own",
+   "steps": "train + test",
+   "train_flags": "--seed 2",
+   "status": "defect",
+   "evidence": "GitHub cancelled at 2026-12-05T10:06:27Z: 'The job has exceeded the maximum execution time while awaiting a runner for 24h0m0s'; attempt 1, 0 steps; counts as s2-own's one repeat (note 1, 392a8df, auditor AGREE)"
+  },
+  {
+   "run_id": "47477280498",
+   "tag": "adv_sft_s0",
+   "set": "r8a3foreign",
+   "steps": "test only",
+   "data": "advisory SFT (r8 stage 3a)",
+   "dispatched_utc": "2026-12-05T04:11:11Z",
+   "trigger": "47312736774 status completed",
+   "outcome": "completed (status read 2026-12-06T00:21Z); upload step failed only; result+provenance present on Spark (names/sizes only, unread)"
+  },
+  {
+   "run_id": "47508454516",
+   "tag": "adv_sft_s2",
+   "set": "r8a3own",
+   "steps": "train + test",
+   "train_flags": "--seed 2",
+   "commit": "392a8df",
+   "dispatched_utc": "2026-12-05T10:15:42Z",
+   "note": "repeat of 47312763968; no further repeat allowed",
+   "outcome": "completed/cancelled (status read 2026-12-06T17:23Z): steps 1-7 incl Train, Test, Grade, Stamp provenance success; step 8 upload cancelled after 37 min because the runner's broker session expired (HTTP timeout 16:50:27Z, TaskAgentSessionExpiredException 16:51:30Z, runner self-cancel 16:54:40Z, listener exited); no operator cancel; result+provenance+adapter present on Spark (names/sizes only, unread). Runner restarted 17:24Z. Integrity checks PASS (run id/attempt/sha 392a8df/clean/4bit/spark; adapter sha a1096bd9 == both provenances, differs from s0/s1; result sha == eval provenance; per_case embedded; all mtimes <= 16:17:35Z). Auditor AGREE (counts as completed); consult panel DISAGREED (integration-tester: INCOMPLETE) -> Fable ruling (A) completed and used; note 2 a4e23df. GitHub conclusion 'cancelled' recorded as-is; files recovered from Spark disk unread; no repeat remains",
+   "status": "completed"
+  },
+  {
+   "run_id": "47679056122",
+   "tag": "adv_sft_s1",
+   "set": "r8a3foreign",
+   "steps": "test only",
+   "data": "advisory SFT (r8 stage 3a)",
+   "commit": "392a8df",
+   "dispatched_utc": "2026-12-06T17:25:43Z",
+   "trigger": "47508454516 status completed (note 1)",
+   "outcome": "completed/failure (status read after watcher exit): Plan, Checks, Dataset, Test, Grade, Stamp provenance success; Train skipped (test only); steps 8-9 no conclusion reported (upload); result+provenance present on Spark at 17:59Z (names/sizes only, unread)"
+  },
+  {
+   "run_id": "47679376977",
+   "tag": "adv_sft_s2",
+   "set": "r8a3foreign",
+   "steps": "test only",
+   "data": "advisory SFT (r8 stage 3a)",
+   "commit": "392a8df",
+   "dispatched_utc": "2026-12-06T17:29:05Z",
+   "trigger": "47508454516 status completed + adapter sha check (auditor)"
+  }
+ ],
+ "pending": [
+  "wait for 47679056122 + 47679376977; then sync Spark to a4e23df (docs only), copy six results unread, manifest, gate"
+ ]
+}

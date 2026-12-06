@@ -1,0 +1,170 @@
+{
+ "decision": "TUNED",
+ "stage": "r8_stage3a",
+ "formulation": "c4 advisory-conditioned presence verification, QLoRA tuned (F2 recipe) vs the untrained base, X1 dev",
+ "carrier": "TUNED",
+ "carrier_dev_own": 0.8949294077134986,
+ "on_track_090": true,
+ "base_own": 0.8280079739152892,
+ "seed_mean_own": 0.8949294077134986,
+ "min_seed_own": 0.8925216296487604,
+ "per_seed": {
+  "adv_sft_s0": {
+   "auroc_own": 0.8970089746900827,
+   "auroc_foreign": 0.6886621900826446,
+   "gap": 0.20834678460743802,
+   "exact_own": "111143/123904",
+   "exact_foreign": "5333/7744"
+  },
+  "adv_sft_s1": {
+   "auroc_own": 0.8925216296487604,
+   "auroc_foreign": 0.6842394111570248,
+   "gap": 0.20828221849173553,
+   "exact_own": "110587/123904",
+   "exact_foreign": "21195/30976"
+  },
+  "adv_sft_s2": {
+   "auroc_own": 0.8952576188016529,
+   "auroc_foreign": 0.6818262525826446,
+   "gap": 0.21343136621900827,
+   "exact_own": "55463/61952",
+   "exact_foreign": "84481/123904"
+  }
+ },
+ "reasons": [],
+ "exact": {
+  "base_own": "205187/247808",
+  "seed_mean_own": "20791/23232",
+  "min_seed_own": "110587/123904"
+ },
+ "paired_diff": {
+  "point": 0.06692143379820936,
+  "p2_5": 0.04744294421711071,
+  "rng": 1,
+  "resamples": 10000,
+  "n_clusters": 162,
+  "cluster": "project, lower-cased"
+ },
+ "routes": {
+  "gain_min": 0.02,
+  "gap_min": 0.15,
+  "on_track": 0.88,
+  "p2_5_min": 0,
+  "resamples": 10000,
+  "rng": 1
+ },
+ "dev": {
+  "n_pairs": 352,
+  "n_cases": 704,
+  "n_pairs_total": 395,
+  "n_flagged_quotes": 2,
+  "n_flagged_empty": 2,
+  "n_flagged_any": 4,
+  "n_all_non_excluded": 391,
+  "n_identifier_leak": 39
+ },
+ "inputs": {
+  "pins_3a": "b6e919bd6b31ba1e92ad2960db6d4a13370ebee82fa32e8b36362cab3ec02a35",
+  "pins_2a": "92d002ed518dff26b23c90b2a6f8db4d6ffe196b8b76ac19f9ce58bfccc5551d",
+  "pre_registration": "dabdef9997dcdeedd72c77226e71b2d3ff034487a76ea909c9102bc7bc8479b9",
+  "items": "ea5bdfe36ffc3f76510111190cd2d74430cb2816e0cc0794d9b3a3b596e35e59",
+  "own_cases": "e09af4d2afafbe9b41ef8287b0227080880d20cacd3d3c5386c3eeea3a81922d",
+  "foreign_cases": "bbbe06bedc33b2af2e76f6ba885667b81314aea25da6bfbcb81c0b5a22dc9dcb",
+  "base_result": "7711e3c4e3da3ede58cd8adbadcc157eee25537ac0756ae346b850946d6e8e54",
+  "base_decision": "736264b01ba52d4e9e48723c1b6a250dfc28b6a6172804b4bde822149ffa2fda",
+  "adapters": {
+   "adv_sft_s0": "1133573a069915f34ddb843bd443d60450abf4b0272d25742465203a5491a134",
+   "adv_sft_s1": "25025ab685fa777f547f2bb5db7fcf1312646331d2799082e56db776ff8ab104",
+   "adv_sft_s2": "a1096bd9e8fed6d21a719e6644c6e29accaf12f3e80d5d1e19fcbf0ba604fd1d"
+  },
+  "runs": {
+   "adv_sft_s0": {
+    "own": {
+     "result": "b677b18ed5bee7d79796d27111a9b64812ff5c7198deb70c4ce06c34719fe76a",
+     "provenance": "c2bdbafb7b87cdf91985f8b42b2c47efde218cb0d60e6841f874e3d990403bee",
+     "run_id": "47312736774"
+    },
+    "foreign": {
+     "result": "2b77e4f099fee5d026e0fac61b7a5a0c07f083c9accb62ab8c0b71b0980bb4b3",
+     "provenance": "371b86c92d83dc31765c1165e3a1586b46bfbe312d58c789357cde5d2fdd8848",
+     "run_id": "47477280498"
+    }
+   },
+   "adv_sft_s1": {
+    "own": {
+     "result": "6b61621bac87061c80cdef509557b220ea73f3ec714e42f50dc5d10011c5d4dd",
+     "provenance": "57ac5e393f2dde6c9e5b7580961fe0cc6375cbd321d5f28c20035dfa092287cb",
+     "run_id": "47312750223"
+    },
+    "foreign": {
+     "result": "a81ddbbd0a523dfe6ccbe6c65d936f0286f8fc1054fd1fc566a355c47c6b7353",
+     "provenance": "604fcf10cdd1d4eddcc0527b1889b59a88c44ed4254d77387b1157d11e455a40",
+     "run_id": "47679056122"
+    }
+   },
+   "adv_sft_s2": {
+    "own": {
+     "result": "bf4e3d11f25abf9a67e10b7d6d1dd8c6b9e98726da765d6d6718d05d2f3774ef",
+     "provenance": "1f5d568b83dae68310c67987c2c5e4de1b136d01589805f84214b2cf67b4972c",
+     "run_id": "47508454516"
+    },
+    "foreign": {
+     "result": "3c394911f1dc81dd8da5dd862396bbcae7fcc90e931aac5aa9cd0fabe15f9de9",
+     "provenance": "b59699a00ca4ad6c14574b2ec534df7fcbf65ab31388be16c89fc8d62d808050",
+     "run_id": "47679376977"
+    }
+   }
+  }
+ },
+ "ci_runs": [
+  {
+   "run_id": "47312736774",
+   "tag": "adv_sft_s0",
+   "set": "r8a3own",
+   "status": "registered",
+   "evidence": "completed; upload step failed only; result recovered from Spark disk unread"
+  },
+  {
+   "run_id": "47312750223",
+   "tag": "adv_sft_s1",
+   "set": "r8a3own",
+   "status": "registered",
+   "evidence": "completed; upload step failed only; result recovered from Spark disk unread"
+  },
+  {
+   "run_id": "47477280498",
+   "tag": "adv_sft_s0",
+   "set": "r8a3foreign",
+   "status": "registered",
+   "evidence": "completed; upload step failed only; result recovered from Spark disk unread"
+  },
+  {
+   "run_id": "47508454516",
+   "tag": "adv_sft_s2",
+   "set": "r8a3own",
+   "status": "registered",
+   "evidence": "completed; result recovered from Spark disk unread; GitHub conclusion 'cancelled' (runner broker-session expiry during upload, not operator; note 2 a4e23df)"
+  },
+  {
+   "run_id": "47679056122",
+   "tag": "adv_sft_s1",
+   "set": "r8a3foreign",
+   "status": "registered",
+   "evidence": "completed; upload step failed only; result recovered from Spark disk unread"
+  },
+  {
+   "run_id": "47679376977",
+   "tag": "adv_sft_s2",
+   "set": "r8a3foreign",
+   "status": "registered",
+   "evidence": "completed; upload step failed only; result recovered from Spark disk unread"
+  },
+  {
+   "run_id": "47312763968",
+   "tag": "adv_sft_s2",
+   "set": "r8a3own",
+   "status": "defect",
+   "evidence": "GitHub cancelled at 2026-12-05T10:06:27Z: 'The job has exceeded the maximum execution time while awaiting a runner for 24h0m0s'; attempt 1, 0 steps; counts as s2-own's one repeat (note 1, 392a8df)"
+  }
+ ]
+}

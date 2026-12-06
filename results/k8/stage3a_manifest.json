@@ -1,0 +1,110 @@
+{
+ "own_cases": "results/k8/x1_adv_cases.json",
+ "foreign_cases": "results/k8/x1_adv_foreign_cases.json",
+ "pre_registration": "acceptance/improve/R8_STAGE3A_PREREG_2026-12-05.md",
+ "base": {
+  "result": "results/ci_ev_qwen3.8-27b_x1advown.json",
+  "decision": "results/k8/stage2a_decision.json"
+ },
+ "seeds": {
+  "adv_sft_s0": {
+   "own": {
+    "result": "results/ci_ev_adv_sft_s0_r8a3own.json",
+    "provenance": "results/ci_ev_adv_sft_s0_r8a3own.json.provenance.json",
+    "adapter": "adv_sft_s0",
+    "adapter_sha256": "1133573a069915f34ddb843bd443d60450abf4b0272d25742465203a5491a134",
+    "run_id": "47312736774"
+   },
+   "foreign": {
+    "result": "results/ci_ev_adv_sft_s0_r8a3foreign.json",
+    "provenance": "results/ci_ev_adv_sft_s0_r8a3foreign.json.provenance.json",
+    "adapter": "adv_sft_s0",
+    "adapter_sha256": "1133573a069915f34ddb843bd443d60450abf4b0272d25742465203a5491a134",
+    "run_id": "47477280498"
+   }
+  },
+  "adv_sft_s1": {
+   "own": {
+    "result": "results/ci_ev_adv_sft_s1_r8a3own.json",
+    "provenance": "results/ci_ev_adv_sft_s1_r8a3own.json.provenance.json",
+    "adapter": "adv_sft_s1",
+    "adapter_sha256": "25025ab685fa777f547f2bb5db7fcf1312646331d2799082e56db776ff8ab104",
+    "run_id": "47312750223"
+   },
+   "foreign": {
+    "result": "results/ci_ev_adv_sft_s1_r8a3foreign.json",
+    "provenance": "results/ci_ev_adv_sft_s1_r8a3foreign.json.provenance.json",
+    "adapter": "adv_sft_s1",
+    "adapter_sha256": "25025ab685fa777f547f2bb5db7fcf1312646331d2799082e56db776ff8ab104",
+    "run_id": "47679056122"
+   }
+  },
+  "adv_sft_s2": {
+   "own": {
+    "result": "results/ci_ev_adv_sft_s2_r8a3own.json",
+    "provenance": "results/ci_ev_adv_sft_s2_r8a3own.json.provenance.json",
+    "adapter": "adv_sft_s2",
+    "adapter_sha256": "a1096bd9e8fed6d21a719e6644c6e29accaf12f3e80d5d1e19fcbf0ba604fd1d",
+    "run_id": "47508454516"
+   },
+   "foreign": {
+    "result": "results/ci_ev_adv_sft_s2_r8a3foreign.json",
+    "provenance": "results/ci_ev_adv_sft_s2_r8a3foreign.json.provenance.json",
+    "adapter": "adv_sft_s2",
+    "adapter_sha256": "a1096bd9e8fed6d21a719e6644c6e29accaf12f3e80d5d1e19fcbf0ba604fd1d",
+    "run_id": "47679376977"
+   }
+  }
+ },
+ "ci_runs": [
+  {
+   "run_id": "47312736774",
+   "tag": "adv_sft_s0",
+   "set": "r8a3own",
+   "status": "registered",
+   "evidence": "completed; upload step failed only; result recovered from Spark disk unread"
+  },
+  {
+   "run_id": "47312750223",
+   "tag": "adv_sft_s1",
+   "set": "r8a3own",
+   "status": "registered",
+   "evidence": "completed; upload step failed only; result recovered from Spark disk unread"
+  },
+  {
+   "run_id": "47477280498",
+   "tag": "adv_sft_s0",
+   "set": "r8a3foreign",
+   "status": "registered",
+   "evidence": "completed; upload step failed only; result recovered from Spark disk unread"
+  },
+  {
+   "run_id": "47508454516",
+   "tag": "adv_sft_s2",
+   "set": "r8a3own",
+   "status": "registered",
+   "evidence": "completed; result recovered from Spark disk unread; GitHub conclusion 'cancelled' (runner broker-session expiry during upload, not operator; note 2 a4e23df)"
+  },
+  {
+   "run_id": "47679056122",
+   "tag": "adv_sft_s1",
+   "set": "r8a3foreign",
+   "status": "registered",
+   "evidence": "completed; upload step failed only; result recovered from Spark disk unread"
+  },
+  {
+   "run_id": "47679376977",
+   "tag": "adv_sft_s2",
+   "set": "r8a3foreign",
+   "status": "registered",
+   "evidence": "completed; upload step failed only; result recovered from Spark disk unread"
+  },
+  {
+   "run_id": "47312763968",
+   "tag": "adv_sft_s2",
+   "set": "r8a3own",
+   "status": "defect",
+   "evidence": "GitHub cancelled at 2026-12-05T10:06:27Z: 'The job has exceeded the maximum execution time while awaiting a runner for 24h0m0s'; attempt 1, 0 steps; counts as s2-own's one repeat (note 1, 392a8df)"
+  }
+ ]
+}
