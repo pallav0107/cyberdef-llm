@@ -135,8 +135,10 @@ jobs:
       - name: 7. Stamp provenance
         if: ${{ !cancelled() }}
         run: bash "$CYBERDEF_REPO/scripts/ci_step.sh" provenance
-      - name: 8. Upload adapter, result, per_case and provenance
+      - name: 8. Upload result, per_case and provenance (bounded; results are recovered from this machine, never from here)
         if: ${{ !cancelled() }}
+        timeout-minutes: 5        # it hung ~1 h on every r8 run; on 2026-12-06 the runner lost its broker session during it
+        continue-on-error: true   # a failed upload is not a defect (prereg R8 3a section 4); it must not fail the run
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.MACHINE }}-${{ github.run_id }}

@@ -506,7 +506,8 @@ provenance)
   if [ "$P_train" = true ]; then
     "$PY" scripts/ci_provenance.py --kind train --out-tag "$P_adapter_tag" --lane "$MACHINE" --inputs "$IN" \
       --out "out/imp_${P_adapter_tag}_provenance.json" || echo "::warning::train provenance failed"
-    cp -r "out/imp_$P_adapter_tag" out/imp_"${P_adapter_tag}"_*.json "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
+    # the ~330 MB adapter stays on this machine (its sha256 is in the provenance); only the small json records are uploaded
+    cp out/imp_"${P_adapter_tag}"_*.json "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
   fi
   for r in ${RESULTS:-}; do
     [ -f "$r" ] || continue
